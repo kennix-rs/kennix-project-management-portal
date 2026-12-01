@@ -11,8 +11,10 @@ export const cn = (...inputs: ClassValue[]) => twMerge(clsx(inputs))
  */
 export const REFERENCE_NOW = new Date('2026-11-16T10:00:00+05:30')
 const pageLoadedAt = Date.now()
+/** On the backend (VITE_DATA_MODE=api) the clock is the real time, which the backend checks dates against. */
+const REAL_TIME = import.meta.env.VITE_DATA_MODE === 'api'
 export function now() {
-  return new Date(REFERENCE_NOW.getTime() + (Date.now() - pageLoadedAt))
+  return REAL_TIME ? new Date() : new Date(REFERENCE_NOW.getTime() + (Date.now() - pageLoadedAt))
 }
 
 export function formatDate(value?: string, includeTime = true) {

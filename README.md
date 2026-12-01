@@ -2,6 +2,11 @@
 
 React/TypeScript preview of the KENNIX Quality & Project Management portal: the stage after Architecture. Built from the "Quality & Project Management CRM Page" document (2026-12-01): the KENNIX Project Management Master Process Flow, the mandatory documentation, the CRM status table, the three-level quality control system, the mandatory quality hold points, the stage-wise quality approval process, the final quality inspection checklist, the snag list, the customer walkthrough and the customer handover kit. It runs on its own sample data in `localStorage`; a `LocalProjectManagementService` sits in front of it so the backend can replace it later, as in the Telesales portal.
 
+It runs in one of two modes:
+
+- **API mode** (`VITE_DATA_MODE=api`, with `VITE_API_URL` pointing at the backend's `/api/v1`): `ApiProjectManagementService` uses the KENNIX backend (`kennix-rs/kennix-backend`, `/project-management/`), which keeps each project in this portal's own shape and enforces the same rules with the same messages. Sign-in uses real accounts (JWT; Project Management members only: Executive = Project Manager, Senior Executive = Quality Engineer, Manager = Head); the clock is the real time. Architecture's stage 14 opens a project here; projects still at that stage are listed as incoming.
+- **Preview** (the default): `LocalProjectManagementService` keeps its own sample data in `localStorage`, on a demo clock that starts Mon 16 Nov 2026, 10:00 IST.
+
 ## Preview logins
 
 Password `Preview@123` for all:
@@ -47,6 +52,8 @@ Each project shows its CRM status (the document's 32 statuses, with the process 
 Sunita Rana (KX-2026-000139) continues the Architecture demo: handed over on 10 Nov 2026 with FQ-000139 (₹1.29 Cr), TPA-000139 and the MC Panchkula permit; Rajat is verifying the handover documents. Devinder Grewal (KX-2026-000147, Architecture stage 14) shows as arriving from Architecture. Seventeen other projects (2026, 2025 and 2024 journeys) exist only in this demo, one at each status; Sanjay Kalra (KX-2025-000371) has the document's sample snag list. The preview clock starts at Monday 16 Nov 2026, 10:00 IST. Saved data uses `kennix.project-management.state.v1`. Uploads keep the file name only.
 
 ## Run and check
+
+API mode against a local backend: `VITE_DATA_MODE=api npm run dev -- --port 5180` (the backend's development CORS allows port 5180).
 
 ```bash
 npm install

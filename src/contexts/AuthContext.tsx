@@ -11,7 +11,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(() => {
     try {
       const stored = JSON.parse(localStorage.getItem(AUTH_KEY) || 'null') as User | null
-      return stored ? previewUsers.find(account => account.id === stored.id) ?? null : null
+      // API mode signs in real accounts, which aren't in the preview list.
+      return stored ? previewUsers.find(account => account.id === stored.id) ?? stored : null
     } catch { return null }
   })
   const value = useMemo<AuthValue>(() => ({
