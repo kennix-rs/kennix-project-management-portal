@@ -12,36 +12,22 @@ import {
 import { createInitialState, PASSWORD, previewUsers } from '../data/fixtures'
 import { formatINR, isValidDate, makeId, nextNumber, now, timeOf, today } from '../lib/utils'
 import type {
-  Answer, ChangeRequest, CommunicationMode, ConstructionStageId, Escalation, Inspection, MaterialInspection, Priority, ProgressReport, Project,
-  ProjectManagementState, QualityTest, ReportType, Risk, ServiceCategory, ServiceRequest, SignedCheckpointId, Snag, StepId, User,
+  ChangeRequest, CommunicationMode, ConstructionStageId, Escalation, Inspection, MaterialInspection, Priority, ProgressReport, Project,
+  ProjectManagementState, QualityTest, Risk, ServiceRequest, SignedCheckpointId, Snag, StepId, User,
 } from '../types'
+
+import {
+  ApiProjectManagementService, type ChangeInput, type InspectionRequestInput, type InspectionResultInput, type MaterialInput, type PaymentInput, type ReportInput,
+  type RiskInput, type ServiceRequestInput, type SnagInput, type TestInput,
+} from './apiProjectService'
+import { ProjectError } from './errors'
 
 export const STORAGE_KEY = 'kennix.project-management.state.v1'
 
-export class ProjectError extends Error {
-  missing?: string[]
-  constructor(message: string, missing?: string[]) {
-    super(message)
-    this.missing = missing
-  }
+export { ProjectError }
+export type {
+  ChangeInput, InspectionRequestInput, InspectionResultInput, MaterialInput, PaymentInput, ReportInput, RiskInput, ServiceRequestInput, SnagInput, TestInput,
 }
-
-export interface InspectionRequestInput { workCompletedOn: string; internalQcBy: string; internalQcNotes: string; photos: string }
-export interface InspectionResultInput {
-  answers: Record<string, { answer?: Answer; comment?: string }>
-  consultant: string
-  testReports: string
-  correctiveAction: string
-  dueOn: string
-}
-export interface SnagInput { issue: string; location: string; priority: Priority; owner: string; targetDate: string; beforePhoto: string; checklistItem: string }
-export interface ChangeInput { type: ChangeRequest['type']; requestedBy: ChangeRequest['requestedBy']; description: string; reason: string; costImpact: number; timeImpactDays: number }
-export interface ReportInput { type: ReportType; date: string; stage: ConstructionStageId | ''; workDone: string; manpower: number; issues: string; photos: string; sharedWithCustomer: boolean }
-export interface MaterialInput { material: string; specification: string; quantity: string; supplier: string; deliveredOn: string }
-export interface TestInput { test: string; stage: ConstructionStageId | ''; sampledOn: string; lab: string; result: 'Pass' | 'Fail'; report: string; notes: string }
-export interface RiskInput { risk: string; impact: Priority; likelihood: Priority; mitigation: string; owner: string }
-export interface ServiceRequestInput { reportedOn: string; issue: string; location: string; category: ServiceCategory; priority: Priority }
-export interface PaymentInput { amount: number; reference: string; paidAt: string }
 
 const notFuture = (value: string, label: string, at = today()) => {
   if (!isValidDate(value)) throw new ProjectError(`Choose the ${label}`)
@@ -765,4 +751,9 @@ function clean(data: Record<string, string>) {
   return Object.fromEntries(Object.entries(data).map(([key, value]) => [key, (value ?? '').trim()]))
 }
 
-export const projectService = new LocalProjectManagementService()
+/** `VITE_DATA_MODE=api` uses the KENNIX backend; anything else keeps the browser preview. */
+export const DATA_MODE: 'local' | 'api' = import.meta.env.VITE_DATA_MODE === 'api' ? 'api' : 'local'
+
+export type ProjectService = Pick<LocalProjectManagementService, keyof LocalProjectManagementService>
+
+export const projectService: ProjectService = DATA_MODE === 'api' ? new ApiProjectManagementService() : new LocalProjectManagementService()
