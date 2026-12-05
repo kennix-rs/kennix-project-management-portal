@@ -85,6 +85,17 @@ describe('Project Management portal', () => {
     expect(screen.getByText(/NCR-001 · Non-Conformance Report/)).toBeInTheDocument()
   })
 
+  it('attaches files to a progress report: added, removed, and kept on the report', async () => {
+    renderAt('/projects/KX-2025-000437?tab=construction', 'pm-deepak')
+    const input = await screen.findByLabelText('Report photos')
+    fireEvent.change(input, { target: { files: [new File(['x'], 'slab-pour.jpg', { type: 'image/jpeg' }), new File(['y'], 'shuttering.jpg', { type: 'image/jpeg' })] } })
+    const attached = await screen.findByRole('list', { name: 'Attached files' })
+    expect(within(attached).getByText('slab-pour.jpg')).toBeInTheDocument()
+    fireEvent.click(within(attached).getByRole('button', { name: 'Remove shuttering.jpg' }))
+    expect(within(attached).queryByText('shuttering.jpg')).not.toBeInTheDocument()
+    expect(within(attached).getByText('slab-pour.jpg')).toBeInTheDocument()
+  })
+
   it('shows the Head what to approve', async () => {
     renderAt('/approvals', 'pm-deepak')
     const row = async (name: string) => (await screen.findAllByText(name))[0].closest('tr')!

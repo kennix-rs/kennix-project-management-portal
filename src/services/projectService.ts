@@ -744,6 +744,16 @@ export class LocalProjectManagementService {
       project.comments.push({ id: makeId('CMT'), text: text.trim(), author: actor.name, createdAt: now().toISOString() })
     })
   }
+
+  /** The preview keeps the file name only (the live site uploads it; CRM corrections, item 10). */
+  async uploadFile(_journeyId: string, file: File): Promise<string> {
+    return file.name
+  }
+
+  /** The live site opens a file through a five-minute link; the preview has no files to open. */
+  async fileLink(_fileId: string): Promise<string> {
+    throw new ProjectError('The preview keeps file names only; files open on the live site')
+  }
 }
 
 /** Trims every answer. */

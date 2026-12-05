@@ -1,4 +1,4 @@
-import { Check, FileText } from 'lucide-react'
+import { Check } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { CONSTRUCTION_STAGES } from '../lib/checklists'
 import {
@@ -6,6 +6,7 @@ import {
 } from '../lib/rules'
 import { cn } from '../lib/utils'
 import type { Answer, Project } from '../types'
+import { FileInput, FileList } from './files'
 import { Badge, Card } from './ui'
 
 const STATUS_TONES: Record<string, Tone> = {
@@ -98,18 +99,12 @@ export function Fact({ label, value }: { label: string; value: ReactNode }) {
   return <div className="min-w-0"><dt className="text-[10px] font-bold uppercase tracking-wide text-slate-400">{label}</dt><dd className="mt-1 break-words text-sm font-semibold text-slate-800">{value || '—'}</dd></div>
 }
 
+/** Files in a value; uploaded ones open on click (CRM corrections, item 10). */
 export function FileName({ name }: { name: string }) {
-  if (!name) return <>—</>
-  return <span className="inline-flex flex-wrap items-center gap-1.5">{name.split(/,\s*/).map(file => <span key={file} className="inline-flex items-center gap-1"><FileText size={13} className="shrink-0 text-teal-600"/>{file}</span>)}</span>
+  return <FileList value={name}/>
 }
 
-/** A file picker that keeps the file names only (the preview has no file storage). */
-export function FileInput({ id, value, onChange, disabled, label }: { id?: string; value: string; onChange: (names: string) => void; disabled?: boolean; label?: string }) {
-  return <>
-    <input id={id} aria-label={label} type="file" multiple disabled={disabled} accept="application/pdf,image/*,.dwg,.xlsx,.docx" onChange={event => onChange(Array.from(event.target.files ?? []).map(file => file.name).join(', '))}/>
-    {value && <span className="text-[11px] font-normal text-slate-500">Attached: {value}</span>}
-  </>
-}
+export { FileInput }
 
 export function Section({ title, description, actions, children, className }: { title: string; description?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
   return <Card className={className}>
