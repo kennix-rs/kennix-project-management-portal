@@ -7,6 +7,7 @@ import { canManageProject, changesOpen, documentRegister, isQuality, isStepDone,
 import { formatDate, formatINR, parseAmount, today } from '../../lib/utils'
 import { projectService } from '../../services/projectService'
 import type { ChangeRequest, CommunicationMode, ConstructionStageId, Priority, Project } from '../../types'
+import { parseFiles } from '../../lib/files'
 import { Fact, FileInput, FileName, Section } from '../pm'
 import { Badge, Button, Field } from '../ui'
 import { SnagPanel } from './Panels'
@@ -301,7 +302,7 @@ export function DocumentsTab({ project }: { project: Project }) {
         <thead><tr><th>Sr. No.</th><th>Document</th><th>Where</th><th>Status</th><th>Detail</th></tr></thead>
         <tbody>{register.map(entry => <tr key={entry.number}><td>{entry.number}</td><td className="font-semibold text-slate-800">{entry.name}</td><td>{entry.stage}</td>
           <td><Badge tone={entry.status === 'Filed' ? 'green' : entry.status === 'Kept' ? 'teal' : 'slate'}>{entry.status}</Badge></td>
-          <td>{/\.(pdf|xlsx|jpg|docx)$/i.test(entry.detail) ? <FileName name={entry.detail}/> : entry.detail}</td></tr>)}</tbody>
+          <td>{parseFiles(entry.detail).some(file => file.id) || /\.(pdf|xlsx|jpg|docx)$/i.test(entry.detail) ? <FileName name={entry.detail}/> : entry.detail}</td></tr>)}</tbody>
       </table></div>
     </Section>
     <Section title="Customer Handover Kit" description="Prepared at stage 12B and handed over at stage 13. The Final Project Handover Certificate is signed by the relevant parties in accordance with the Tri-Party Agreement.">
