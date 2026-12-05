@@ -71,10 +71,11 @@ async function request<T>(method: string, path: string, body?: unknown, retry = 
   const tokens = readTokens()
   let response: Response
   try {
+    const form = body instanceof FormData
     response = await fetch(`${API_URL}${path}`, {
       method,
-      headers: { 'Content-Type': 'application/json', ...(tokens ? { Authorization: `Bearer ${tokens.access}` } : {}) },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers: { ...(form ? {} : { 'Content-Type': 'application/json' }), ...(tokens ? { Authorization: `Bearer ${tokens.access}` } : {}) },
+      body: body === undefined ? undefined : form ? body : JSON.stringify(body),
     })
   } catch {
     throw new ProjectError('Could not reach KENNIX. Check your connection and try again.')
@@ -94,6 +95,19 @@ const project = (journeyId: string, action = '') => `/project-management/project
 const post = (journeyId: string, action: string, body: unknown = {}) => request('POST', project(journeyId, action), body)
 
 export class ApiProjectManagementService {
+  /** Uploads a file for the journey (kept privately on the server) and returns its reference. */
+  async uploadFile(journeyId: string, file: File): Promise<string> {
+    const form = new FormData()
+    form.append('journeyId', journeyId)
+    form.append('file', file)
+    return (await request<{ ref: string }>('POST', '/files/', form)).ref
+  }
+
+  /** A link that opens an uploaded file for the next five minutes. */
+  async fileLink(fileId: string): Promise<string> {
+    return (await request<{ url: string }>('GET', `/files/${encodeURIComponent(fileId)}/link/`)).url
+  }
+
   async getState(): Promise<ProjectManagementState> {
     const body = await request<ProjectManagementState & { users: User[] }>('GET', '/project-management/state/')
     return { projects: body.projects, incoming: body.incoming }
