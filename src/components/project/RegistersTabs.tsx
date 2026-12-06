@@ -4,7 +4,7 @@ import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
 import { CONSTRUCTION_STAGES, HANDOVER_KIT, QUALITY_LEVELS } from '../../lib/checklists'
 import { canManageProject, changesOpen, documentRegister, isQuality, isStepDone, moneySummary, registersOpen } from '../../lib/rules'
-import { formatDate, formatINR, parseAmount, today } from '../../lib/utils'
+import { cn, formatDate, formatINR, parseAmount, today } from '../../lib/utils'
 import { projectService } from '../../services/projectService'
 import type { ChangeRequest, CommunicationMode, ConstructionStageId, Priority, Project } from '../../types'
 import { parseFiles } from '../../lib/files'
@@ -28,7 +28,7 @@ export function QualityTab({ project, readOnly }: { project: Project; readOnly: 
     <Materials project={project} readOnly={readOnly}/>
     <Tests project={project} readOnly={readOnly}/>
     <Safety project={project} readOnly={readOnly}/>
-    <Section title="Non-Conformance Reports & Corrective Action Tracker" description="Raised by the Quality Engineer when a stage fails inspection">
+    <Section id="pm-ncrs" title="Non-Conformance Reports & Corrective Action Tracker" description="Raised by the Quality Engineer when a stage fails inspection">
       {project.ncrs.length === 0 ? <p className="p-4 text-xs text-slate-500">No non-conformance reports.</p> : <div className="overflow-x-auto p-4"><table className="mini-table min-w-[720px]">
         <thead><tr><th>NCR</th><th>Stage</th><th>Failed</th><th>Corrective action</th><th>Status</th></tr></thead>
         <tbody>{project.ncrs.map(ncr => <tr key={ncr.id}>
@@ -112,7 +112,7 @@ function Safety({ project, readOnly }: { project: Project; readOnly: boolean }) 
   const [actions, setActions] = useState<Record<string, string>>({})
   if (!user) return null
   const team = !readOnly && (isQuality(user) || canManageProject(user, project))
-  return <Section title="Site Safety Observation Register" description="Open high-severity observations hold checkpoint 1">
+  return <Section id="pm-safety" title="Site Safety Observation Register" description="Open high-severity observations hold checkpoint 1">
     <div className="space-y-3 p-4">
       {project.safety.length === 0 ? <p className="text-xs text-slate-500">No safety observations.</p> : <div className="overflow-x-auto"><table className="mini-table min-w-[640px]">
         <thead><tr><th>ID</th><th>Observation</th><th>Severity</th><th>Status</th><th/></tr></thead>
@@ -200,7 +200,7 @@ function Changes({ project, readOnly }: { project: Project; readOnly: boolean })
   const [notes, setNotes] = useState<Record<string, string>>({})
   if (!user) return null
   const manage = !readOnly && canManageProject(user, project)
-  return <Section title="Change management" description="Stage 8: Design Change Requests and Additional Work / Variation Orders. The customer agrees first, then the Head decides; an approved cost is added to the contract value.">
+  return <Section id="pm-changes" title="Change management" description="Stage 8: Design Change Requests and Additional Work / Variation Orders. The customer agrees first, then the Head decides; an approved cost is added to the contract value.">
     <div className="space-y-3 p-4">
       {project.changes.length === 0 ? <p className="text-xs text-slate-500">No change requests.</p> : <div className="overflow-x-auto"><table className="mini-table min-w-[760px]">
         <thead><tr><th>ID</th><th>Change</th><th>Impact</th><th>Customer</th><th>Decision</th><th/></tr></thead>
@@ -239,7 +239,7 @@ function Escalations({ project, readOnly }: { project: Project; readOnly: boolea
   const [resolutions, setResolutions] = useState<Record<string, string>>({})
   if (!user) return null
   const manage = !readOnly && canManageProject(user, project)
-  return <Section title="Customer Escalation Tracker" description="Stage 8: open escalations hold checkpoint 4">
+  return <Section id="pm-escalations" title="Customer Escalation Tracker" description="Stage 8: open escalations hold checkpoint 4">
     <div className="space-y-3 p-4">
       {project.escalations.length === 0 ? <p className="text-xs text-slate-500">No escalations.</p> : <div className="overflow-x-auto"><table className="mini-table min-w-[640px]">
         <thead><tr><th>ID</th><th>Issue</th><th>Priority</th><th>Status</th><th/></tr></thead>
@@ -262,33 +262,38 @@ function Escalations({ project, readOnly }: { project: Project; readOnly: boolea
   </Section>
 }
 
-export function Risks({ project, readOnly }: { project: Project; readOnly: boolean }) {
+/** The Project Risk Register. Stage 3A needs at least one risk, so the stage shows it inline (``embedded``). */
+export function Risks({ project, readOnly, embedded = false }: { project: Project; readOnly: boolean; embedded?: boolean }) {
   const { user } = useAuth()
   const { run } = useData()
   const [form, setForm] = useState({ risk: '', impact: 'Medium' as Priority, likelihood: 'Medium' as Priority, mitigation: '', owner: '' })
   if (!user) return null
   const manage = !readOnly && canManageProject(user, project) && !isStepDone(project, 's13')
-  return <Section title="Project Risk Register" description="Started with the plan at stage 3A and kept up to date">
-    <div className="space-y-3 p-4">
-      {project.risks.length === 0 ? <p className="text-xs text-slate-500">No risks recorded yet (at least one is needed to approve the schedule at stage 3A).</p> : <div className="overflow-x-auto"><table className="mini-table min-w-[640px]">
-        <thead><tr><th>ID</th><th>Risk</th><th>Impact · likelihood</th><th>Mitigation · owner</th><th>Status</th></tr></thead>
-        <tbody>{project.risks.map(risk => <tr key={risk.id}>
-          <td className="font-semibold">{risk.id}</td><td>{risk.risk}</td><td>{risk.impact} · {risk.likelihood}</td><td>{risk.mitigation}<span className="block text-[10px] text-slate-500">{risk.owner}</span></td>
-          <td>{risk.status === 'Open' && manage ? <Button size="sm" variant="ghost" onClick={() => run(() => projectService.closeRisk(project.journeyId, risk.id, user), `${risk.id} closed`)}><CheckCircle2 size={13}/> Close</Button> : <Badge tone={risk.status === 'Open' ? 'orange' : 'green'}>{risk.status}</Badge>}</td>
-        </tr>)}</tbody>
-      </table></div>}
-      {manage && <div className="space-y-3 rounded-lg border border-slate-200 p-3">
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-          <div className="lg:col-span-2"><Field label="Risk" required><input value={form.risk} onChange={event => setForm(value => ({ ...value, risk: event.target.value }))}/></Field></div>
-          <Field label="Impact"><select value={form.impact} onChange={event => setForm(value => ({ ...value, impact: event.target.value as Priority }))}>{PRIORITIES.map(item => <option key={item}>{item}</option>)}</select></Field>
-          <Field label="Likelihood"><select value={form.likelihood} onChange={event => setForm(value => ({ ...value, likelihood: event.target.value as Priority }))}>{PRIORITIES.map(item => <option key={item}>{item}</option>)}</select></Field>
-          <Field label="Owner" required><input value={form.owner} onChange={event => setForm(value => ({ ...value, owner: event.target.value }))}/></Field>
-          <div className="sm:col-span-2 lg:col-span-5"><Field label="Mitigation" required><input value={form.mitigation} onChange={event => setForm(value => ({ ...value, mitigation: event.target.value }))}/></Field></div>
-        </div>
-        <Button size="sm" variant="secondary" onClick={async () => { if (await run(() => projectService.addRisk(project.journeyId, form, user), 'Risk added')) setForm({ risk: '', impact: 'Medium', likelihood: 'Medium', mitigation: '', owner: '' }) }}><Plus size={14}/> Add risk</Button>
-      </div>}
-    </div>
-  </Section>
+  const body = <div className={cn('space-y-3', !embedded && 'p-4')}>
+    {project.risks.length === 0 ? <p className="text-xs text-slate-500">No risks recorded yet. {embedded ? 'Add at least one below: something that could delay the work, raise the cost or harm safety, and how it will be handled.' : '(At least one is needed to approve the schedule at stage 3A.)'}</p> : <div className="overflow-x-auto"><table className="mini-table min-w-[640px]">
+      <thead><tr><th>ID</th><th>Risk</th><th>Impact · likelihood</th><th>Mitigation · owner</th><th>Status</th></tr></thead>
+      <tbody>{project.risks.map(risk => <tr key={risk.id}>
+        <td className="font-semibold">{risk.id}</td><td>{risk.risk}</td><td>{risk.impact} · {risk.likelihood}</td><td>{risk.mitigation}<span className="block text-[10px] text-slate-500">{risk.owner}</span></td>
+        <td>{risk.status === 'Open' && manage ? <Button size="sm" variant="ghost" onClick={() => run(() => projectService.closeRisk(project.journeyId, risk.id, user), `${risk.id} closed`)}><CheckCircle2 size={13}/> Close</Button> : <Badge tone={risk.status === 'Open' ? 'orange' : 'green'}>{risk.status}</Badge>}</td>
+      </tr>)}</tbody>
+    </table></div>}
+    {manage && <div className="space-y-3 rounded-lg border border-slate-200 bg-white p-3">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+        <div className="lg:col-span-2"><Field label="Risk" required><input value={form.risk} placeholder="e.g. Rain delays excavation and foundation work" onChange={event => setForm(value => ({ ...value, risk: event.target.value }))}/></Field></div>
+        <Field label="Impact"><select value={form.impact} onChange={event => setForm(value => ({ ...value, impact: event.target.value as Priority }))}>{PRIORITIES.map(item => <option key={item}>{item}</option>)}</select></Field>
+        <Field label="Likelihood"><select value={form.likelihood} onChange={event => setForm(value => ({ ...value, likelihood: event.target.value as Priority }))}>{PRIORITIES.map(item => <option key={item}>{item}</option>)}</select></Field>
+        <Field label="Owner" required><input value={form.owner} placeholder="e.g. Contractor site engineer" onChange={event => setForm(value => ({ ...value, owner: event.target.value }))}/></Field>
+        <div className="sm:col-span-2 lg:col-span-5"><Field label="Mitigation" required><input value={form.mitigation} placeholder="e.g. Finish excavation before the rains; keep a dewatering pump on site" onChange={event => setForm(value => ({ ...value, mitigation: event.target.value }))}/></Field></div>
+      </div>
+      <Button size="sm" variant="secondary" onClick={async () => { if (await run(() => projectService.addRisk(project.journeyId, form, user), 'Risk added')) setForm({ risk: '', impact: 'Medium', likelihood: 'Medium', mitigation: '', owner: '' }) }}><Plus size={14}/> Add risk</Button>
+    </div>}
+  </div>
+  if (embedded) return <div id="pm-risks" className="scroll-mt-24 rounded-xl border border-slate-200 bg-slate-50/70 p-3">
+    <p className="text-xs font-bold text-slate-800">Project Risk Register <span className="font-normal text-slate-500">· at least one risk to finish stage 3A</span></p>
+    <p className="mb-3 mt-0.5 text-[11px] text-slate-500">Also on the Customer &amp; changes tab, where it is kept up to date during construction.</p>
+    {body}
+  </div>
+  return <Section id="pm-risks" title="Project Risk Register" description="Started with the plan at stage 3A and kept up to date">{body}</Section>
 }
 
 // --- Documents --------------------------------------------------------------------------------

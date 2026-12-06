@@ -514,3 +514,24 @@ describe('permissions', () => {
     expect(canSignOff(anjali, jaspreet, 'cp3')).toBe(true)
   })
 })
+
+describe('“Still needed” links', () => {
+  it('sends each item done on another tab to its register', async () => {
+    const { missingTarget } = await import('../components/project/nav')
+    const where = (item: string) => missingTarget(item) && `${missingTarget(item)!.tab}#${missingTarget(item)!.section}`
+    expect(where('At least one risk in the Project Risk Register')).toBe('changes#pm-risks')
+    expect(where('Decide every open change request (approved change requests reconciled)')).toBe('changes#pm-changes')
+    expect(where('Decide every open change request')).toBe('changes#pm-changes')
+    expect(where('No open customer escalation')).toBe('changes#pm-escalations')
+    expect(where('Close every non-conformance report')).toBe('quality#pm-ncrs')
+    expect(where('No open non-conformance report')).toBe('quality#pm-ncrs')
+    expect(where('2 snags still open (SN-001, SN-002)')).toBe('quality#pm-snags')
+    expect(where('Every snag closed after reinspection (stage 10)')).toBe('quality#pm-snags')
+    expect(where('Rectify and reinspect the customer’s defects (SN-007)')).toBe('quality#pm-snags')
+    expect(where('No open high-severity safety observation')).toBe('quality#pm-safety')
+    expect(where('Milestone payments still to receive: Foundation')).toBe('construction#pm-construction')
+    // Items filled in on the form itself have no link.
+    expect(where('Construction start date')).toBeNull()
+    expect(where('Handover documents verified (stage 1)')).toBeNull()
+  })
+})
