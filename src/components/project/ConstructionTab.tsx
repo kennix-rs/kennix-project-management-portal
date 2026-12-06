@@ -27,7 +27,7 @@ export function ConstructionTab({ project, readOnly }: { project: Project; readO
   if (!user) return null
   const inCycle = currentPhase(project)?.id === 'construction'
   const current = currentConstructionStage(project)
-  return <div className="space-y-5">
+  return <div id="pm-construction" className="scroll-mt-24 space-y-5">
     <Section title="Stage-wise quality approval process" description="Repeated after every stage of construction (stage 5 of the master flow); the Quality Engineer approves each stage level before the next one starts.">
       <div className="space-y-3 p-4">
         <ol className="flow-steps">{APPROVAL_FLOW.map((step, index) => <li key={step} className="flow-step">{index + 1}. {step}</li>)}</ol>

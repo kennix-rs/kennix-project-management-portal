@@ -1,4 +1,4 @@
-import { Check } from 'lucide-react'
+import { ArrowRight, Check } from 'lucide-react'
 import { useEffect, useRef, type ReactNode } from 'react'
 import { CONSTRUCTION_STAGES } from '../lib/checklists'
 import {
@@ -7,6 +7,7 @@ import {
 import { cn } from '../lib/utils'
 import type { Answer, Project } from '../types'
 import { FileInput, FileList } from './files'
+import { missingTarget, useProjectNav } from './project/nav'
 import { Badge, Card } from './ui'
 
 const STATUS_TONES: Record<string, Tone> = {
@@ -87,11 +88,19 @@ export function AnswerChoice({ name, value, onChange, allowNA, allowNo = true, d
   </div>
 }
 
+/** What is still needed, one item per line. An item done elsewhere (a register on another tab) links there. */
 export function Missing({ items, title = 'Still needed' }: { items: string[]; title?: string }) {
+  const go = useProjectNav()
   if (!items.length) return null
   return <div className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900">
     <strong className="block">{title} ({items.length})</strong>
-    <span className="mt-1 block leading-5">{items.join(' · ')}</span>
+    <ul className="mt-1.5 space-y-1 leading-5">{items.map(item => {
+      const target = go ? missingTarget(item) : null
+      return <li key={item} className="flex flex-wrap items-baseline gap-x-2">
+        <span className="before:mr-1.5 before:content-['•']">{item}</span>
+        {target && <button type="button" className="inline-flex items-center gap-1 font-bold text-amber-950 underline decoration-amber-400 underline-offset-2 hover:decoration-amber-700" onClick={() => go!(target)}>{target.action} <ArrowRight size={12}/></button>}
+      </li>
+    })}</ul>
   </div>
 }
 
@@ -106,8 +115,8 @@ export function FileName({ name }: { name: string }) {
 
 export { FileInput }
 
-export function Section({ title, description, actions, children, className }: { title: string; description?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
-  return <Card className={className}>
+export function Section({ id, title, description, actions, children, className }: { id?: string; title: string; description?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
+  return <Card id={id} className={cn(id && 'scroll-mt-24', className)}>
     <div className="section-title"><div><h2>{title}</h2>{description && <p>{description}</p>}</div>{actions}</div>
     {children}
   </Card>

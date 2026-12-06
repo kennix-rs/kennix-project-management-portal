@@ -1,4 +1,4 @@
-import { BadgeIndianRupee, CheckCircle2, ClipboardPlus, Lock, Send, ShieldCheck, Undo2, UserRoundCog, XCircle } from 'lucide-react'
+import { ArrowRight, BadgeIndianRupee, CheckCircle2, ClipboardPlus, Lock, Send, ShieldCheck, Undo2, UserRoundCog, XCircle } from 'lucide-react'
 import { useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
@@ -11,6 +11,7 @@ import { formatDate, formatINR, parseAmount, today } from '../../lib/utils'
 import { projectService } from '../../services/projectService'
 import type { Priority, Project, ServiceCategory, SignedCheckpointId, Snag, SnagSource } from '../../types'
 import { Fact, FileInput, FileName, Missing } from '../pm'
+import { missingTarget, useProjectNav } from './nav'
 import { Badge, Button, EmptyState, Field } from '../ui'
 
 const PRIORITIES: Priority[] = ['Low', 'Medium', 'High']
@@ -19,6 +20,7 @@ const PRIORITIES: Priority[] = ['Low', 'Medium', 'High']
 export function CheckpointPanel({ project, checkpoint, readOnly }: { project: Project; checkpoint: SignedCheckpointId; readOnly: boolean }) {
   const { user } = useAuth()
   const { run } = useData()
+  const go = useProjectNav()
   const [note, setNote] = useState('')
   if (!user) return null
   const record = project.checkpoints[checkpoint]
@@ -27,7 +29,11 @@ export function CheckpointPanel({ project, checkpoint, readOnly }: { project: Pr
   const done = !!record?.signedOff
   return <div className="space-y-4">
     <p className="text-xs leading-5 text-slate-600">{CHECKPOINTS[checkpoint].clears} Signed off by {signerLabel(checkpoint)}; nobody signs off their own project.</p>
-    <ul className="grid gap-2 sm:grid-cols-2">{checkpointChecks(project, checkpoint).map(check => <li key={check.label} className="flex items-center gap-2 text-xs">{check.ok ? <CheckCircle2 size={14} className="shrink-0 text-green-600"/> : <XCircle size={14} className="shrink-0 text-red-500"/>}{check.label}</li>)}</ul>
+    <ul className="grid gap-2 sm:grid-cols-2">{checkpointChecks(project, checkpoint).map(check => {
+      const target = !check.ok && go ? missingTarget(check.label) : null
+      return <li key={check.label} className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs">{check.ok ? <CheckCircle2 size={14} className="shrink-0 text-green-600"/> : <XCircle size={14} className="shrink-0 text-red-500"/>}{check.label}
+        {target && <button type="button" className="inline-flex items-center gap-1 font-bold text-slate-800 underline decoration-slate-300 underline-offset-2 hover:decoration-slate-600" onClick={() => go!(target)}>{target.action} <ArrowRight size={12}/></button>}</li>
+    })}</ul>
     {record?.returns.map(item => <p key={item.at} className="rounded-lg bg-amber-50 p-3 text-xs text-amber-900"><Undo2 size={13} className="mr-1 inline"/>Sent back by {item.by}, {formatDate(item.at)}: {item.reason}</p>)}
     {done ? <p className="flex items-center gap-1.5 text-xs font-semibold text-green-700"><ShieldCheck size={15}/> Signed off by {record!.signedOff!.by}, {formatDate(record!.signedOff!.at)}{record!.signedOff!.note ? `: ${record!.signedOff!.note}` : ''}</p>
       : record?.requested ? <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/60 p-3">
@@ -115,7 +121,7 @@ export function SnagPanel({ project, readOnly, only }: { project: Project; readO
   if (!user) return null
   const canAdd = !readOnly && (isStepOpen(project, 's10') || isStepOpen(project, 's11')) && (isQuality(user) || canManageProject(user, project))
   const set = (key: keyof typeof form, value: string) => setForm(current => ({ ...current, [key]: value }))
-  return <div className="space-y-4">
+  return <div id="pm-snags" className="scroll-mt-24 space-y-4">
     {noItems.length > 0 && <div className="rounded-lg bg-slate-50 p-3 text-xs text-slate-700">
       <strong className="block text-slate-800">From the final quality inspection (stage 9)</strong>
       <ul className="mt-1 space-y-0.5">{noItems.map(item => {

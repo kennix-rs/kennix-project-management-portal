@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Link, Navigate, useParams, useSearchParams } from 'react-router-dom'
 import { ConstructionTab } from '../components/project/ConstructionTab'
 import { ChangesTab, DocumentsTab, MoneyTab, QualityTab } from '../components/project/RegistersTabs'
+import { ProjectNav, scrollToSection, type MissingTarget } from '../components/project/nav'
 import { StagesTab } from '../components/project/StagesTab'
 import { FilesJourney } from '../components/files'
 import { Fact, FileName, PhaseStrip, StatusBadge, StatusFields } from '../components/pm'
@@ -32,6 +33,15 @@ export function ProjectDetailPage() {
   const fallback: Tab = readOnly ? 'overview' : phase?.id === 'construction' ? 'construction' : 'stages'
   const tab = (TABS as readonly string[]).includes(params.get('tab') ?? '') ? params.get('tab') as Tab : fallback
   const setTab = (value: string) => setParams(value === fallback ? {} : { tab: value }, { replace: true })
+  // A “Still needed” link: scroll to its section, switching tabs first if it isn't on screen. The tab
+  // change renders in a later transition, so keep trying (every 25 ms, for up to a second) until the section is there.
+  const goTo = (target: MissingTarget) => {
+    if (scrollToSection(target.section)) return
+    setTab(target.tab)
+    let tries = 0
+    const attempt = () => { if (!scrollToSection(target.section) && ++tries < 40) window.setTimeout(attempt, 25) }
+    window.setTimeout(attempt, 0)
+  }
   const manager = users.find(item => item.id === project.projectManagerId)?.name ?? project.projectManagerId
   const { owner } = crmStatus(project)
 
@@ -57,7 +67,7 @@ export function ProjectDetailPage() {
       </div>
     </Card>
 
-    <FilesJourney.Provider value={project.journeyId}><Tabs.Root value={tab} onValueChange={setTab}>
+    <ProjectNav.Provider value={goTo}><FilesJourney.Provider value={project.journeyId}><Tabs.Root value={tab} onValueChange={setTab}>
       <Tabs.List className="tabs-list" aria-label="Project sections">
         <Tabs.Trigger className="tab-trigger" value="overview">Overview</Tabs.Trigger>
         <Tabs.Trigger className="tab-trigger" value="stages">Stages & approvals</Tabs.Trigger>
@@ -91,7 +101,7 @@ export function ProjectDetailPage() {
           <Card><div className="section-title"><div><h2>Activity</h2><p>Every change, newest first</p></div></div><div className="timeline p-5">{project.activities.map(item => <div key={item.id} className="timeline-item"><strong className="text-xs text-slate-900">{item.type}</strong><p className="mt-0.5 text-xs text-slate-600">{item.description}</p><span className="text-[10px] text-slate-400">{item.actor} · {formatDate(item.createdAt)}</span></div>)}</div></Card>
         </div>
       </Tabs.Content>
-    </Tabs.Root></FilesJourney.Provider>
+    </Tabs.Root></FilesJourney.Provider></ProjectNav.Provider>
   </>
 }
 

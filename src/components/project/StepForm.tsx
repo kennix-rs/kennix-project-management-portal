@@ -9,6 +9,7 @@ import { projectService } from '../../services/projectService'
 import type { Project, StepId } from '../../types'
 import { AnswerChoice, Fact, FileInput, FileName, Missing } from '../pm'
 import { Badge, Button, Field } from '../ui'
+import { Risks } from './RegistersTabs'
 
 /** Values to start an empty stage with: what earlier stages or Architecture already know. */
 export function stepDefaults(project: Project, step: StepId): Record<string, string> {
@@ -115,6 +116,7 @@ export function StepForm({ project, step, readOnly }: { project: Project; step: 
       </div>)}
     </fieldset>
     {step === 's3a' && <ScheduleTable project={project} data={values} set={set} readOnly={locked}/>}
+    {step === 's3a' && <Risks project={project} readOnly={readOnly} embedded/>}
     {def.checklist && <div>
       <p className="mb-2 text-xs font-bold text-slate-800">{def.checklistTitle}</p>
       <ChecklistInput step={step} items={def.checklist} values={values} set={set} disabled={locked} noAllowed={def.noAllowed}/>

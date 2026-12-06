@@ -5,11 +5,23 @@ import App from '../App'
 import { AUTH_KEY, AuthProvider } from '../contexts/AuthContext'
 import { DataProvider } from '../contexts/DataContext'
 import { ToastProvider } from '../contexts/ToastContext'
-import { previewUsers } from '../data/fixtures'
+import { createInitialState, previewUsers } from '../data/fixtures'
+import { STORAGE_KEY } from '../services/projectService'
+import type { Project } from '../types'
 
 function renderAt(path: string, userId?: string) {
   localStorage.clear()
   if (userId) localStorage.setItem(AUTH_KEY, JSON.stringify(previewUsers.find(user => user.id === userId)))
+  return render(<MemoryRouter initialEntries={[path]}><AuthProvider><ToastProvider><DataProvider><App/></DataProvider></ToastProvider></AuthProvider></MemoryRouter>)
+}
+
+/** Opens a page on the demo data with one project changed first. */
+function renderWithProject(path: string, userId: string, journeyId: string, change: (project: Project) => void) {
+  const state = createInitialState()
+  change(state.projects.find(project => project.journeyId === journeyId)!)
+  localStorage.clear()
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state))
+  localStorage.setItem(AUTH_KEY, JSON.stringify(previewUsers.find(user => user.id === userId)))
   return render(<MemoryRouter initialEntries={[path]}><AuthProvider><ToastProvider><DataProvider><App/></DataProvider></ToastProvider></AuthProvider></MemoryRouter>)
 }
 
@@ -57,8 +69,8 @@ describe('Project Management portal', () => {
     // Neelam Arya (437): structural work waiting for inspection (hold points 4 and 5).
     renderAt('/projects/KX-2025-000437?tab=construction', 'qe-anjali')
     const stage = await screen.findByRole('region', { name: 'Construction stage: Structural Work' })
-    expect(within(stage).getByText('Hold point 4: Column Reinforcement')).toBeInTheDocument()
-    expect(within(stage).getByText('Hold point 5: Beam and Slab Reinforcement')).toBeInTheDocument()
+    expect(within(stage).getAllByText('Hold point 4: Column Reinforcement')[0]).toBeInTheDocument()
+    expect(within(stage).getAllByText('Hold point 5: Beam and Slab Reinforcement')[0]).toBeInTheDocument()
     expect(within(stage).getByText(/Still needed \(7\)/)).toBeInTheDocument()
     for (const radio of within(stage).getAllByRole('radio', { name: 'Yes' })) fireEvent.click(radio)
     fireEvent.click(within(stage).getByRole('button', { name: /Issue quality clearance/ }))
@@ -94,6 +106,34 @@ describe('Project Management portal', () => {
     fireEvent.click(within(attached).getByRole('button', { name: 'Remove shuttering.jpg' }))
     expect(within(attached).queryByText('shuttering.jpg')).not.toBeInTheDocument()
     expect(within(attached).getByText('slab-pour.jpg')).toBeInTheDocument()
+  })
+
+  it('keeps the risk register inside stage 3A, so the stage says where to add the missing risk', async () => {
+    renderWithProject('/projects/KX-2026-000124?tab=stages', 'pm-rajat', 'KX-2026-000124', project => { project.steps.s3a = undefined; project.steps.s3b = undefined; project.risks = [] })
+    const stage = await screen.findByRole('region', { name: /^Stage 3:/ })
+    const register = within(stage).getByText('Project Risk Register').closest('div')!
+    expect(within(stage).getByText('At least one risk in the Project Risk Register')).toBeInTheDocument()
+    expect(within(stage).getByRole('button', { name: /Add a risk/ })).toBeInTheDocument()
+    // The schedule typed so far stays while a risk is added.
+    fireEvent.change(document.getElementById('s3a-constructionStart')!, { target: { value: '2026-12-10' } })
+    fireEvent.change(within(register).getByPlaceholderText(/Rain delays/), { target: { value: 'Late steel delivery' } })
+    fireEvent.change(within(register).getByPlaceholderText(/site engineer/), { target: { value: 'Rajat Khurana' } })
+    fireEvent.change(within(register).getByPlaceholderText(/dewatering/), { target: { value: 'Order the steel two weeks early' } })
+    fireEvent.click(within(register).getByRole('button', { name: /Add risk/ }))
+    expect(await within(stage).findByText('Late steel delivery')).toBeInTheDocument()
+    expect(within(stage).queryByText('At least one risk in the Project Risk Register')).not.toBeInTheDocument()
+    expect(document.getElementById('s3a-constructionStart')).toHaveValue('2026-12-10')
+  })
+
+  it('links a checkpoint’s missing item to the register on another tab', async () => {
+    renderWithProject('/projects/KX-2026-000109?tab=stages', 'pm-rajat', 'KX-2026-000109', project => {
+      project.safety.push({ id: 'SO-099', observation: 'No edge protection on the first-floor slab', severity: 'High', raisedOn: '2026-11-14', raisedBy: 'Anjali Rao' })
+    })
+    const checkpoint = await screen.findByRole('region', { name: /^Checkpoint 1:/ })
+    expect(within(checkpoint).getByText('No open high-severity safety observation')).toBeInTheDocument()
+    fireEvent.click(within(checkpoint).getByRole('button', { name: /Go to safety observations/ }))
+    expect(await screen.findByRole('heading', { name: 'Site Safety Observation Register' })).toBeInTheDocument()
+    expect(screen.getByText('No edge protection on the first-floor slab')).toBeInTheDocument()
   })
 
   it('shows the Head what to approve', async () => {
