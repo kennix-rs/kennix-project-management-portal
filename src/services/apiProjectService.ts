@@ -156,6 +156,7 @@ export class ApiProjectManagementService {
 
   async startConstruction(journeyId: string, startedOn: string, actor: User) { void actor; await post(journeyId, 'construction/start/', { startedOn }) }
   async startStage(journeyId: string, stage: ConstructionStageId, startedOn: string, actor: User) { void actor; await post(journeyId, `construction/${stage}/start/`, { startedOn }) }
+  async recordWorks(journeyId: string, stage: ConstructionStageId, works: Record<string, string>, actor: User) { void actor; await post(journeyId, `construction/${stage}/works/`, { works }) }
   async raiseInspection(journeyId: string, stage: ConstructionStageId, input: InspectionRequestInput, actor: User) { void actor; await post(journeyId, `construction/${stage}/inspections/`, input) }
   async recordInspection(journeyId: string, stage: ConstructionStageId, input: InspectionResultInput, actor: User) { void actor; await post(journeyId, `construction/${stage}/inspections/result/`, input) }
   async rectifyNcr(journeyId: string, ncrId: string, input: { notes: string; photos: string }, actor: User) { void actor; await post(journeyId, `ncrs/${ncrId}/rectify/`, input) }

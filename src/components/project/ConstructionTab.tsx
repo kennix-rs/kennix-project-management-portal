@@ -1,11 +1,11 @@
-import { BadgeIndianRupee, CheckCircle2, ClipboardCheck, FilePlus2, HardHat, Play, Wrench } from 'lucide-react'
+import { BadgeIndianRupee, CheckCircle2, ClipboardCheck, FilePlus2, HardHat, ListChecks, Play, Wrench } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
-import { CONSTRUCTION_STAGES, type ConstructionStageDef, stageChecklist } from '../../lib/checklists'
+import { CONSTRUCTION_STAGES, type ConstructionStageDef, HOLD_POINTS, stageChecklist, stageWorks } from '../../lib/checklists'
 import {
   canManageProject, constructionStageState, currentConstructionStage, currentPhase, inspectionMissing, isCheckpointDone, isQuality, milestoneAmount, openNcr,
-  plannedVsActual, stageStartMissing,
+  plannedVsActual, stageStartMissing, worksLocked, worksMissing,
 } from '../../lib/rules'
 import { cn, formatDate, formatINR, today } from '../../lib/utils'
 import { projectService } from '../../services/projectService'
@@ -81,6 +81,8 @@ function StageCycle({ project, stage, current, readOnly }: { project: Project; s
   const amount = milestoneAmount(project, stage.id)
   const failed = checklist.some(item => answers[item.key]?.answer === 'No')
   const done = state === 'Milestone recommended' || state === 'Paid'
+  const holdPoints = HOLD_POINTS.filter(point => point.stage === stage.id)
+  const worksToDo = worksMissing(project, stage.id)
 
   return <section className={cn('cycle-card', current && 'current', done && 'done', state === 'Not started' && !current && 'locked')} aria-label={`Construction stage: ${stage.title}`}>
     <button type="button" className="phase-head" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
@@ -98,7 +100,9 @@ function StageCycle({ project, stage, current, readOnly }: { project: Project; s
         <Fact label="Milestone recommended" value={record?.milestone.recommended ? `${record.milestone.recommended.reference} · ${formatDate(record.milestone.recommended.at, false)}` : '—'}/>
         <Fact label="Payment received" value={record?.milestone.received ? `${record.milestone.received.reference} · ${formatDate(record.milestone.received.at, false)}` : '—'}/>
       </dl>
-      <p className="text-[11px] text-slate-500">Checklist: {checklist.map(item => item.label.replace(/^Hold point (\d+): /, 'HP$1 ')).join(' · ')}</p>
+      <p className="text-[11px] text-slate-500">The Quality Engineer’s checklist: the {stageWorks(stage.id).length} works below{holdPoints.length ? `, ${holdPoints.map(point => `HP${point.number} ${point.label}`).join(', ')}` : ''} and the 5 common checks.</p>
+
+      {record?.startedAt && <WorksPanel key={`${stage.id}-${Object.keys(record.works ?? {}).length}`} project={project} stage={stage} editable={pm && !worksLocked(project, stage.id)}/>}
 
       {state === 'Not started' && (pm && current ? <div className="space-y-2">
         <Missing items={startMissing} title="Before this stage starts"/>
@@ -116,7 +120,8 @@ function StageCycle({ project, stage, current, readOnly }: { project: Project; s
           <div className="sm:col-span-2"><Field label="What the contractor checked" required><textarea value={request.internalQcNotes} onChange={event => setRequest(current => ({ ...current, internalQcNotes: event.target.value }))}/></Field></div>
           <Field label="Photos of the completed work" required><FileInput label="Photos of the completed work" value={request.photos} onChange={names => setRequest(current => ({ ...current, photos: names }))}/></Field>
         </div>
-        <Button onClick={() => run(() => projectService.raiseInspection(project.journeyId, stage.id, request, user), 'Inspection requested')}><ClipboardCheck size={15}/> Raise inspection request</Button>
+        {worksToDo.length > 0 && <p className="text-[11px] text-amber-800">Record every work above as done first ({stageWorks(stage.id).length - worksToDo.length} of {stageWorks(stage.id).length} done).</p>}
+        <Button disabled={worksToDo.length > 0} onClick={() => run(() => projectService.raiseInspection(project.journeyId, stage.id, request, user), 'Inspection requested')}><ClipboardCheck size={15}/> Raise inspection request</Button>
       </div> : <p className="text-xs text-slate-500">{stage.status}: the project manager raises the inspection request once the contractor finishes and checks the work.</p>)}
 
       {pending && <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3">
@@ -179,6 +184,50 @@ function StageCycle({ project, stage, current, readOnly }: { project: Project; s
       </table></div>}
     </div>}
   </section>
+}
+
+/**
+ * The contractor's works for the stage (item 17): the project manager ticks each one with the date it was
+ * done; the inspection request waits for all of them, and the Quality Engineer verifies them.
+ */
+function WorksPanel({ project, stage, editable }: { project: Project; stage: ConstructionStageDef; editable: boolean }) {
+  const { user } = useAuth()
+  const { run } = useData()
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  if (!user) return null
+  const items = stageWorks(stage.id)
+  const saved = project.construction.stages[stage.id]?.works ?? {}
+  const valueOf = (key: string) => (key in draft ? draft[key] : saved[key]?.doneOn ?? '')
+  const changed = Object.keys(draft).filter(key => draft[key] !== (saved[key]?.doneOn ?? ''))
+  const doneCount = items.filter(item => valueOf(item.key)).length
+  const record = project.construction.stages[stage.id]
+  // Stages inspected before the works were recorded (CRM corrections, December 2026) have none.
+  if (!Object.keys(saved).length && record?.inspections.length) return <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-500">
+    <ListChecks size={13} className="mr-1 inline"/> The contractor’s works weren’t itemised for this stage: its inspection was requested before works were recorded.
+  </p>
+  return <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700"><ListChecks size={14}/> Works done by the contractor</span>
+      <Badge tone={doneCount === items.length ? 'green' : 'slate'}>{Object.keys(saved).length} of {items.length} done</Badge>
+    </div>
+    <ul className="space-y-1.5">{items.map(item => {
+      const value = valueOf(item.key)
+      const entry = saved[item.key]
+      return <li key={item.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-slate-50 px-2.5 py-1.5">
+        <label className="flex min-w-0 flex-1 items-start gap-2 text-xs text-slate-700">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-teal-600" checked={!!value} disabled={!editable} onChange={event => setDraft(current => ({ ...current, [item.key]: event.target.checked ? entry?.doneOn ?? today() : '' }))}/>
+          <span className="min-w-0">{item.label}</span>
+        </label>
+        {value && (editable
+          ? <input type="date" className="input w-auto! py-1! text-xs!" aria-label={`${item.label}: done on`} value={value} min={record?.startedAt?.slice(0, 10)} max={today()} onChange={event => setDraft(current => ({ ...current, [item.key]: event.target.value }))}/>
+          : entry && <span className="text-[10px] text-slate-500">{formatDate(entry.doneOn, false)} · {entry.by}</span>)}
+      </li>
+    })}</ul>
+    {editable && <div className="flex flex-wrap items-center gap-2">
+      <Button size="sm" variant="secondary" disabled={!changed.length} onClick={async () => { if (await run(() => projectService.recordWorks(project.journeyId, stage.id, Object.fromEntries(changed.map(key => [key, draft[key]])), user), 'Works saved')) setDraft({}) }}><ListChecks size={14}/> Save works done</Button>
+      {changed.length > 0 && <span className="text-[11px] text-slate-500">{changed.length} change{changed.length === 1 ? '' : 's'} not saved</span>}
+    </div>}
+  </div>
 }
 
 /** Planned vs Actual Progress Tracker (stage 6A). */

@@ -85,10 +85,56 @@ export const COMMON_CHECKS: CheckItem[] = [
   { key: 'C5', label: 'Progress photos attached' },
 ]
 
-/** The stage-wise quality checklist for one construction stage: its hold points, then the common checks. */
+/**
+ * The contractor's works for each construction stage (CRM corrections 2, item 17; default list). The
+ * project manager records each one as done; the Quality Engineer verifies them in the stage's inspection.
+ */
+export const STAGE_WORKS: Record<ConstructionStageId, string[]> = {
+  foundation: [
+    'Site cleared and building layout marked', 'Excavation to the designed depth', 'Anti-termite treatment of the pits', 'PCC (plain cement concrete) bed laid',
+    'Footing reinforcement and shuttering fixed', 'Footing concrete poured and cured', 'Column necks cast up to plinth level', 'Backfilling and compaction around the footings',
+  ],
+  plinth: [
+    'Plinth beam reinforcement and shuttering fixed', 'Plinth beam concrete poured and cured', 'Damp-proof course (DPC) laid',
+    'Plinth filled and compacted in layers', 'Ground floor sub-base (PCC) laid',
+  ],
+  structure: [
+    'Column reinforcement and shuttering fixed, floor by floor', 'Columns cast and cured', 'Beam and slab shuttering, reinforcement and slab conduits fixed',
+    'Floor slabs poured and cured', 'Staircase cast', 'Roof slab poured and cured', 'Shuttering removed after the curing period',
+  ],
+  masonry: [
+    'External walls built (brick / block work)', 'Internal partition walls built', 'Lintels and sunshades (chajjas) cast over openings',
+    'Sill bands / concrete bands where specified', 'Door, window and ventilator openings as per the drawings', 'Parapet walls on the terrace', 'Masonry cured',
+  ],
+  mep: [
+    'Concealed electrical conduits and boxes fixed', 'Electrical wiring pulled', 'Concealed water supply lines laid', 'Drainage and soil pipes laid',
+    'Plumbing lines pressure-tested', 'Earthing pits done', 'Points for AC, geyser and other appliances provided',
+  ],
+  waterproofing: [
+    'Bathroom and toilet floors waterproofed', 'Terrace waterproofing with slope to the drains', 'Balconies and sunken areas waterproofed',
+    'Water ponding test done (48 hours)', 'Protective screed laid over the waterproofing',
+  ],
+  plastering: [
+    'Chicken mesh fixed at wall and column joints', 'Internal wall plaster', 'Ceiling plaster', 'External plaster', 'Plaster cured',
+  ],
+  flooring: [
+    'Floor tiles / stone laid', 'Wall tiles in bathrooms and the kitchen', 'Skirting fixed', 'Staircase treads and risers finished', 'Joints grouted and floors cleaned',
+  ],
+  finishing: [
+    'Door and window frames and shutters fixed', 'Wall putty and primer', 'Internal and external painting', 'Switches, sockets and light fittings installed',
+    'Sanitary and CP fittings installed', 'Kitchen platform and fittings installed', 'Final site cleaning',
+  ],
+}
+
+/** One construction stage's works as checklist items (W1, W2, …). */
+export function stageWorks(stage: ConstructionStageId): CheckItem[] {
+  return STAGE_WORKS[stage].map((label, index) => ({ key: `W${index + 1}`, label, group: 'Works done by the contractor' }))
+}
+
+/** The stage-wise quality checklist for one construction stage: the contractor's works, its hold points, then the common checks. */
 export function stageChecklist(stage: ConstructionStageId): CheckItem[] {
   const holds = HOLD_POINTS.filter(point => point.stage === stage).map(point => ({ ...point, label: `Hold point ${point.number}: ${point.label}`, group: 'Mandatory quality hold points' }))
-  return [...holds, ...COMMON_CHECKS.map(item => ({ ...item, group: 'Stage-wise quality checks' }))]
+  return [...stageWorks(stage), ...holds, ...COMMON_CHECKS.map(item => ({ ...item, group: 'Stage-wise quality checks' }))]
 }
 
 // --- Final quality inspection checklist (stage 9) -------------------------------------------------

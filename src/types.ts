@@ -143,9 +143,18 @@ export interface Milestone {
 }
 
 /** Stages 5–8 for one construction stage: execution, inspection (checkpoint 2), payment. */
+/** One of the contractor's works for a stage, recorded as done by the project manager. */
+export interface WorkDone {
+  doneOn: string
+  by: string
+  at: string
+}
+
 export interface ConstructionStageRecord {
   startedAt?: string
   startedBy?: string
+  /** The contractor's works done (keys W1, W2, … from STAGE_WORKS), recorded by the project manager. */
+  works?: Record<string, WorkDone>
   inspections: Inspection[]
   /** Checkpoint 2: stage-wise quality & milestone verification, signed by the Quality Engineer. */
   cleared?: { at: string; by: string }

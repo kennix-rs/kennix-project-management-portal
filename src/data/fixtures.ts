@@ -11,7 +11,7 @@
  *   before construction, and 2025 and 2024 journeys in construction, completion, handover and warranty.
  * The demo clock starts Monday 16 Nov 2026, 10:00 IST.
  */
-import { CONSTRUCTION_STAGES, FINAL_INSPECTION, HANDOVER_CHECKLIST, HANDOVER_KIT, KICKOFF_ATTENDEES, READINESS_CHECKLIST, stageChecklist, WALKTHROUGH_ACTIVITIES } from '../lib/checklists'
+import { CONSTRUCTION_STAGES, FINAL_INSPECTION, HANDOVER_CHECKLIST, HANDOVER_KIT, KICKOFF_ATTENDEES, READINESS_CHECKLIST, stageChecklist, stageWorks, WALKTHROUGH_ACTIVITIES } from '../lib/checklists'
 import { milestoneAmount, moneySummary, stepById, warrantyEnds } from '../lib/rules'
 import { REFERENCE_NOW, teamReference, today } from '../lib/utils'
 import type {
@@ -383,6 +383,7 @@ function buildProject(row: Row): Project {
         constructionLogs(project, stage, when, pm)
       } else if (step === 'wir') {
         wir += 1
+        record.works = Object.fromEntries(stageWorks(stage).map(item => [item.key, { doneOn: day(plusDays(when, -1)), by: pm, at: plusDays(when, -1) }]))
         record.inspections.push({ id: seq('WIR', wir), requestedAt: when, requestedBy: pm, workCompletedOn: day(when), internalQc: { by: `Contractor QC (${row.contractor})`, notes: 'Checked against the GFC drawings, the ITP and the hold points.' }, photos: `${stage}-completed.jpg` })
         event(project, 'Inspection requested', `${seq('WIR', wir)}: ${title} completed; the contractor's internal check is done (Level 1).`, pm, when)
       } else if (step === 'clear') {

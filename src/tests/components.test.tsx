@@ -71,14 +71,17 @@ describe('Project Management portal', () => {
     const stage = await screen.findByRole('region', { name: 'Construction stage: Structural Work' })
     expect(within(stage).getAllByText('Hold point 4: Column Reinforcement')[0]).toBeInTheDocument()
     expect(within(stage).getAllByText('Hold point 5: Beam and Slab Reinforcement')[0]).toBeInTheDocument()
-    expect(within(stage).getByText(/Still needed \(7\)/)).toBeInTheDocument()
+    expect(within(stage).getByText(/Still needed \(14\)/)).toBeInTheDocument()
+    // Item 17: the contractor’s works come first; the project manager recorded all seven.
+    expect(within(stage).getByText('7 of 7 done')).toBeInTheDocument()
+    expect(within(stage).getAllByText('Columns cast and cured')[0]).toBeInTheDocument()
     for (const radio of within(stage).getAllByRole('radio', { name: 'Yes' })) fireEvent.click(radio)
     fireEvent.click(within(stage).getByRole('button', { name: /Issue quality clearance/ }))
     await waitFor(() => expect(screen.getAllByText('Quality Inspection Cleared').length).toBeGreaterThan(0))
     const cleared = screen.getByRole('region', { name: 'Construction stage: Structural Work' })
     // The stage's badge and its inspection history both say so.
     expect(within(cleared).getAllByText('Cleared')).toHaveLength(2)
-    expect(within(cleared).getByText('All 7 checks passed')).toBeInTheDocument()
+    expect(within(cleared).getByText('All 14 checks passed')).toBeInTheDocument()
     // Stage 7 is the project manager's: the Quality Engineer can't recommend the payment.
     expect(within(cleared).getByText('Cleared: the project manager recommends the milestone payment.')).toBeInTheDocument()
     expect(within(cleared).queryByRole('button', { name: /Recommend milestone payment/ })).not.toBeInTheDocument()

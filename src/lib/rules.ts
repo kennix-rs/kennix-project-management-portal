@@ -7,7 +7,7 @@
  */
 import {
   type CheckItem, CONSTRUCTION_STAGES, constructionStage, type CrmStatus, DEFECT_LIABILITY_MONTHS, FINAL_INSPECTION, FINAL_SETTLEMENT_PERCENT,
-  HANDOVER_CHECKLIST, HANDOVER_KIT, KICKOFF_ATTENDEES, MANDATORY_DOCUMENTS, READINESS_CHECKLIST, stageChecklist, statusOwner, WALKTHROUGH_ACTIVITIES,
+  HANDOVER_CHECKLIST, HANDOVER_KIT, KICKOFF_ATTENDEES, MANDATORY_DOCUMENTS, READINESS_CHECKLIST, stageChecklist, stageWorks, statusOwner, WALKTHROUGH_ACTIVITIES,
 } from './checklists'
 import { addMonths, formatINR, isValidDate, parseAmount, timeOf, today } from './utils'
 import type {
@@ -303,6 +303,23 @@ export function latestInspection(project: Project, stage: ConstructionStageId): 
 
 export function openNcr(project: Project, stage: ConstructionStageId): NonConformance | undefined {
   return project.ncrs.find(ncr => ncr.stage === stage && !ncr.closed)
+}
+
+/** The contractor's works for a stage not yet recorded as done (item 17): the inspection request waits for them. */
+export function worksMissing(project: Project, stage: ConstructionStageId): string[] {
+  const done = project.construction.stages[stage]?.works ?? {}
+  return stageWorks(stage).filter(item => !done[item.key]).map(item => `Work done: ${item.label}`)
+}
+
+/** Why the project manager can't change the works done for a stage now, or '' when they can. */
+export function worksLocked(project: Project, stage: ConstructionStageId): string {
+  const record = project.construction.stages[stage]
+  if (currentPhase(project)?.id !== 'construction') return 'This is part of the construction cycle (stages 5–8), which is not open for this project'
+  if (!record?.startedAt) return 'Start the stage first'
+  if (record.cleared) return 'The stage is cleared; its works are final'
+  if (record.inspections.some(item => !item.result)) return 'The inspection request is with the Quality Engineer'
+  if (openNcr(project, stage)) return 'An NCR is open: record the rectification instead'
+  return ''
 }
 
 export function constructionStageState(project: Project, stage: ConstructionStageId): ConstructionStageState {

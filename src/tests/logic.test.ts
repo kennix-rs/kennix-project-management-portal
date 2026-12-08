@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { ARCHITECTURE_DEMO_JOURNEYS, createInitialState, previewUsers } from '../data/fixtures'
 import {
   COMMON_CHECKS, CONSTRUCTION_STAGES, CRM_STATUSES, FINAL_INSPECTION, FINAL_SECTIONS, FINAL_SETTLEMENT_PERCENT, HANDOVER_KIT, HOLD_POINTS, INITIAL_PERCENT,
-  MANDATORY_DOCUMENTS, QUALITY_LEVELS, stageChecklist, WALKTHROUGH_ACTIVITIES,
+  MANDATORY_DOCUMENTS, QUALITY_LEVELS, stageChecklist, stageWorks, WALKTHROUGH_ACTIVITIES,
 } from '../lib/checklists'
 import {
   canSignOff, CHECKPOINTS, checkpointMissing, constructionStageState, crmStatus, currentPhase, documentRegister, isStepDone, isStepOpen, moneySummary, PHASES, plannedVsActual,
@@ -67,13 +67,16 @@ describe('the document', () => {
     expect(CONSTRUCTION_STAGES.reduce((total, stage) => total + stage.percent, 0) + INITIAL_PERCENT + FINAL_SETTLEMENT_PERCENT).toBe(100)
   })
 
-  it('puts each hold point in its construction stage, with the five common checks', () => {
-    expect(stageChecklist('foundation').map(item => item.key)).toEqual(['HP1', 'HP2', 'HP3', ...COMMON_CHECKS.map(item => item.key)])
-    expect(stageChecklist('structure').map(item => item.key).slice(0, 2)).toEqual(['HP4', 'HP5'])
-    expect(stageChecklist('mep').map(item => item.key).slice(0, 3)).toEqual(['HP6', 'HP7', 'HP9'])
-    expect(stageChecklist('waterproofing')[0].key).toBe('HP8')
-    expect(stageChecklist('finishing')[0].key).toBe('HP10')
-    expect(stageChecklist('plinth')).toHaveLength(5)
+  it('puts the contractor’s works first, then each hold point in its construction stage, then the five common checks', () => {
+    const holds = (stage: Parameters<typeof stageChecklist>[0]) => stageChecklist(stage).filter(item => item.key.startsWith('HP')).map(item => item.key)
+    const works = (stage: Parameters<typeof stageChecklist>[0]) => stageWorks(stage).map(item => item.key)
+    expect(stageChecklist('foundation').map(item => item.key)).toEqual([...works('foundation'), 'HP1', 'HP2', 'HP3', ...COMMON_CHECKS.map(item => item.key)])
+    expect(holds('structure')).toEqual(['HP4', 'HP5'])
+    expect(holds('mep')).toEqual(['HP6', 'HP7', 'HP9'])
+    expect(holds('waterproofing')).toEqual(['HP8'])
+    expect(holds('finishing')).toEqual(['HP10'])
+    expect(stageChecklist('plinth')).toHaveLength(stageWorks('plinth').length + 5)
+    for (const stage of CONSTRUCTION_STAGES) expect(stageWorks(stage.id).length).toBeGreaterThanOrEqual(5)
     expect(HOLD_POINTS.find(point => point.number === 11)!.stage).toBe('s9')
   })
 })
@@ -283,11 +286,26 @@ describe('the construction cycle (stages 5–8, checkpoint 2)', () => {
   it('goes through inspection, NCR, rectification, reinspection, clearance and the milestone payment', async () => {
     // Aman Chopra (452): foundation in progress.
     const request = { workCompletedOn: '2026-11-15', internalQcBy: 'Er. Harish Rawat', internalQcNotes: 'Levels, steel and cover checked.', photos: 'footings.jpg' }
+    // Item 17: the project manager records the contractor's works before asking for the inspection.
+    const works = stageWorks('foundation')
+    await expect(service.raiseInspection('KX-2025-000452', 'foundation', request, sahil)).rejects.toMatchObject({ missing: works.map(item => `Work done: ${item.label}`) })
+    await refused(service.recordWorks('KX-2025-000452', 'foundation', { W1: '2026-11-15' }, anjali), /project manager records this/)
+    await refused(service.recordWorks('KX-2025-000452', 'foundation', { W1: '2026-11-17' }, sahil), /can’t be in the future/)
+    await refused(service.recordWorks('KX-2025-000452', 'foundation', { W1: '2020-01-01' }, sahil), /before the stage started/)
+    await refused(service.recordWorks('KX-2025-000452', 'foundation', { W99: '2026-11-15' }, sahil), /Unknown work/)
+    await service.recordWorks('KX-2025-000452', 'foundation', { W1: '2026-11-14', W2: '2026-11-14' }, sahil)
+    await expect(service.raiseInspection('KX-2025-000452', 'foundation', request, sahil)).rejects.toMatchObject({ missing: works.slice(2).map(item => `Work done: ${item.label}`) })
+    await service.recordWorks('KX-2025-000452', 'foundation', { W2: '' }, sahil)
+    expect(Object.keys((await project('KX-2025-000452')).construction.stages.foundation!.works!)).toEqual(['W1'])
+    await service.recordWorks('KX-2025-000452', 'foundation', Object.fromEntries(works.map(item => [item.key, '2026-11-15'])), sahil)
+    await refused(service.raiseInspection('KX-2025-000452', 'foundation', { ...request, workCompletedOn: '2026-11-14' }, sahil), /before its last work was done/)
+    expect(stageChecklist('foundation').slice(0, works.length).map(item => item.group)).toEqual(works.map(() => 'Works done by the contractor'))
     await expect(service.raiseInspection('KX-2025-000452', 'foundation', { ...request, internalQcBy: '', photos: '' }, sahil)).rejects.toMatchObject({ missing: ['Contractor’s internal quality check done by', 'Photos of the completed work'] })
     await refused(service.raiseInspection('KX-2025-000452', 'foundation', request, anjali), /project manager records this/)
     await service.raiseInspection('KX-2025-000452', 'foundation', request, sahil)
     expect(await status('KX-2025-000452')).toBe('Quality Inspection Pending')
     await refused(service.raiseInspection('KX-2025-000452', 'foundation', request, sahil), /already waiting/)
+    await refused(service.recordWorks('KX-2025-000452', 'foundation', { W1: '' }, sahil), /with the Quality Engineer/)
 
     const result = { consultant: 'StruCheck', testReports: '', correctiveAction: '', dueOn: '' }
     await refused(service.recordInspection('KX-2025-000452', 'foundation', { ...result, answers: answers('foundation') }, sahil), /Only the Quality Engineer/)

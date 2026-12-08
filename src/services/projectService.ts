@@ -3,11 +3,11 @@
  * and enforces its rules. Screens only talk to this class, so an API-backed version can replace it
  * later (as ApiCrmService did for Telesales).
  */
-import { CONSTRUCTION_STAGES, constructionStage, stageChecklist } from '../lib/checklists'
+import { CONSTRUCTION_STAGES, constructionStage, stageChecklist, stageWorks } from '../lib/checklists'
 import {
   canDoStep, canManageProject, canSignOff, changesOpen, CHECKPOINTS, checkpointMissing, closeMissing, currentPhase, finalInspectionNoItems, hasReached,
   inspectionMissing, isCheckpointDone, isQuality, isStepDone, isStepOpen, milestoneAmount, moneySummary, openNcr, PHASES, registersOpen, signerLabel,
-  stageStartMissing, stepBlocker, stepById, stepMissing, waitingFor, warrantyEnds,
+  stageStartMissing, stepBlocker, stepById, stepMissing, waitingFor, warrantyEnds, worksLocked, worksMissing,
 } from '../lib/rules'
 import { createInitialState, PASSWORD, previewUsers } from '../data/fixtures'
 import { formatINR, isValidDate, makeId, nextNumber, now, timeOf, today } from '../lib/utils'
@@ -267,6 +267,43 @@ export class LocalProjectManagementService {
     })
   }
 
+  /**
+   * The project manager records which of the contractor's works for the stage are done, each with its date
+   * (an empty date takes one off). Item 17: the inspection request waits for every work.
+   */
+  async recordWorks(journeyId: string, stage: ConstructionStageId, works: Record<string, string>, actor: User) {
+    this.change(state => {
+      const project = this.managed(state, journeyId, actor)
+      const locked = worksLocked(project, stage)
+      if (locked) throw new ProjectError(locked)
+      const record = project.construction.stages[stage]!
+      const items = stageWorks(stage)
+      const unknown = Object.keys(works).filter(key => !items.some(item => item.key === key))
+      if (unknown.length) throw new ProjectError('Unknown work for this stage', unknown)
+      const next = { ...record.works }
+      const added: string[] = []
+      const removed: string[] = []
+      for (const item of items) {
+        if (!(item.key in works)) continue
+        const doneOn = works[item.key].trim()
+        if (!doneOn) {
+          if (next[item.key]) { delete next[item.key]; removed.push(item.label) }
+          continue
+        }
+        if (!isValidDate(doneOn)) throw new ProjectError(`${item.label}: pick the date it was done`)
+        notFuture(doneOn, `date for “${item.label}”`)
+        if (doneOn < record.startedAt!.slice(0, 10)) throw new ProjectError(`${item.label}: it can’t be done before the stage started`)
+        if (next[item.key]?.doneOn === doneOn) continue
+        next[item.key] = { doneOn, by: actor.name, at: now().toISOString() }
+        added.push(`${item.label} (${doneOn})`)
+      }
+      if (!added.length && !removed.length) throw new ProjectError('Tick the works the contractor has finished, with the date')
+      record.works = next
+      const count = `${Object.keys(next).length} of ${items.length} works done`
+      this.log(project, actor, 'Works recorded', `${constructionStage(stage).title}: ${[added.length ? `done: ${added.join('; ')}` : '', removed.length ? `taken off: ${removed.join('; ')}` : ''].filter(Boolean).join(' · ')}. ${count}.`)
+    })
+  }
+
   /** Stage-wise quality approval: the contractor finishes, checks its own work (Level 1) and raises a Work Inspection Request. */
   async raiseInspection(journeyId: string, stage: ConstructionStageId, input: InspectionRequestInput, actor: User) {
     this.change(state => {
@@ -282,9 +319,13 @@ export class LocalProjectManagementService {
       if (!input.internalQcBy.trim()) missing.push('Contractor’s internal quality check done by')
       if (input.internalQcNotes.trim().length < 5) missing.push('What the contractor checked')
       if (!input.photos.trim()) missing.push('Photos of the completed work')
+      const works = worksMissing(project, stage)
+      if (works.length) throw new ProjectError('Record every work the contractor finished before asking for the inspection', works)
       if (missing.length) throw new ProjectError('The inspection request needs a few more details', missing)
       notFuture(input.workCompletedOn, 'completion date')
       if (input.workCompletedOn < record.startedAt.slice(0, 10)) throw new ProjectError('The work can’t be completed before the stage started')
+      const lastWork = Object.values(record.works ?? {}).map(item => item.doneOn).sort().at(-1)
+      if (lastWork && input.workCompletedOn < lastWork) throw new ProjectError('The stage can’t be completed before its last work was done')
       const all = Object.values(project.construction.stages).flatMap(item => item?.inspections ?? [])
       const inspection: Inspection = {
         id: nextNumber('WIR', all), requestedAt: now().toISOString(), requestedBy: actor.name, workCompletedOn: input.workCompletedOn,
