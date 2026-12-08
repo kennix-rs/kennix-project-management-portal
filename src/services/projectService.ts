@@ -7,7 +7,7 @@ import { CONSTRUCTION_STAGES, constructionStage, stageChecklist } from '../lib/c
 import {
   canDoStep, canManageProject, canSignOff, changesOpen, CHECKPOINTS, checkpointMissing, closeMissing, currentPhase, finalInspectionNoItems, hasReached,
   inspectionMissing, isCheckpointDone, isQuality, isStepDone, isStepOpen, milestoneAmount, moneySummary, openNcr, PHASES, registersOpen, signerLabel,
-  stageStartMissing, stepBlocker, stepById, stepMissing, warrantyEnds,
+  stageStartMissing, stepBlocker, stepById, stepMissing, waitingFor, warrantyEnds,
 } from '../lib/rules'
 import { createInitialState, PASSWORD, previewUsers } from '../data/fixtures'
 import { formatINR, isValidDate, makeId, nextNumber, now, timeOf, today } from '../lib/utils'
@@ -90,6 +90,8 @@ export class LocalProjectManagementService {
 
   private openStep(project: Project, step: StepId) {
     if (isStepDone(project, step)) throw new ProjectError(`Stage ${stepById(step).code} is done and frozen`)
+    const first = waitingFor(project, step)
+    if (first) throw new ProjectError(`Stage ${stepById(step).code} opens after stage ${first.code} (${first.title}) is done`)
     if (!isStepOpen(project, step)) {
       const phase = currentPhase(project)
       throw new ProjectError(`Stage ${stepById(step).code} opens after ${phase?.label ?? 'the earlier stages'}`)

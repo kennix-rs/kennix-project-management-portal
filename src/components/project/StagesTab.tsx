@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight, Lock } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { CONSTRUCTION_STAGES } from '../../lib/checklists'
 import {
-  constructionStageState, currentConstructionStage, currentPhase, CYCLE_PARTS, isPhaseDone, isStepDone, PHASES, stepById, type Phase,
+  constructionStageState, currentConstructionStage, currentPhase, CYCLE_PARTS, isPhaseDone, isStepDone, PHASES, stepById, waitingFor, type Phase,
 } from '../../lib/rules'
 import { cn, formatDate } from '../../lib/utils'
 import type { Project, StepId } from '../../types'
@@ -79,13 +79,16 @@ function CycleSummary({ project, onOpen }: { project: Project; onOpen: () => voi
 function StepBody({ project, step, parallel, readOnly }: { project: Project; step: StepId; parallel: boolean; readOnly: boolean }) {
   const def = stepById(step)
   const done = isStepDone(project, step)
+  const first = waitingFor(project, step)
   return <div className={cn(parallel && 'rounded-lg border border-slate-200 p-3 sm:p-4')}>
-    {parallel && <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><strong className="text-sm text-slate-900">{def.code} · {def.title}</strong><span className="flex items-center gap-2 text-[11px] text-slate-500">{def.team}{done && <Badge tone="green">Done</Badge>}</span></div>}
+    {parallel && <div className="mb-3 flex flex-wrap items-center justify-between gap-2"><strong className="text-sm text-slate-900">{def.code} · {def.title}</strong><span className="flex items-center gap-2 text-[11px] text-slate-500">{def.team}{done ? <Badge tone="green">Done</Badge> : first && <Badge tone="slate">After {first.code}</Badge>}</span></div>}
     <p className="mb-3 text-xs leading-5 text-slate-600">{def.description}</p>
     {step === 's2' && <div className="mb-4"><AllocationPanel project={project} readOnly={readOnly || done}/></div>}
     {step === 's10' && <div className="mb-4"><SnagPanel project={project} readOnly={readOnly || done}/></div>}
     {step === 's11' && <div className="mb-4"><SnagPanel project={project} only="Customer walkthrough" readOnly={readOnly || done}/></div>}
     {step === 's12a' && <div className="mb-4"><SettlementPanel project={project} readOnly={readOnly || done}/></div>}
-    {done ? <StepSummary project={project} step={step}/> : <StepForm key={`${project.journeyId}-${step}`} project={project} step={step} readOnly={readOnly}/>}
+    {done ? <StepSummary project={project} step={step}/>
+      : first ? <p className="flex items-center gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><Lock size={13}/> Opens once {first.code} · {first.title} is done.</p>
+      : <StepForm key={`${project.journeyId}-${step}`} project={project} step={step} readOnly={readOnly}/>}
   </div>
 }

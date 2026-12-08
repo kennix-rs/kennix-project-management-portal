@@ -5,7 +5,7 @@ import {
   MANDATORY_DOCUMENTS, QUALITY_LEVELS, stageChecklist, WALKTHROUGH_ACTIVITIES,
 } from '../lib/checklists'
 import {
-  canSignOff, CHECKPOINTS, checkpointMissing, constructionStageState, crmStatus, currentPhase, documentRegister, isStepDone, moneySummary, PHASES, plannedVsActual,
+  canSignOff, CHECKPOINTS, checkpointMissing, constructionStageState, crmStatus, currentPhase, documentRegister, isStepDone, isStepOpen, moneySummary, PHASES, plannedVsActual,
   stageStartMissing, statusFields, stepMissing, STEPS, visibleProjects,
 } from '../lib/rules'
 import { STORAGE_KEY, ProjectError, LocalProjectManagementService } from '../services/projectService'
@@ -223,6 +223,10 @@ describe('stage 3: planning and the quality plan', () => {
       start = new Date(start.getTime() + stage.days * 86_400_000)
       plan[`${stage.id}Finish`] = start.toISOString().slice(0, 10)
     }
+    // 3B (the quality plan) waits for 3A: the plan and the schedule come first (CRM corrections 2, item 13).
+    const itpFirst = { itp: 'ITP.pdf', qualityEngineer: 'Anjali Rao', consultant: 'StruCheck Consultants', lab: 'Punjab Testing Labs', holdPoints: 'All 11 hold points are in the ITP' }
+    await refused(service.completeStep('KX-2026-000124', 's3b', itpFirst, anjali), /Stage 3B opens after stage 3A \(Construction Planning & Scheduling\) is done/)
+    expect(isStepOpen(await project('KX-2026-000124'), 's3b')).toBe(false)
     const p = await project('KX-2026-000124')
     expect(stepMissing(p, 's3a', { ...plan, plinthFinish: '2026-12-02' })).toContain('Plinth Work: finish on or after the start')
     expect(stepMissing(p, 's3a', { ...plan, foundationStart: '2026-11-20' })).toContain('Foundation: starts on or after the construction start')

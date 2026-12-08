@@ -101,6 +101,8 @@ export interface StepDef {
   doer: Doer
   /** The mandatory documents this step produces. */
   documents: string[]
+  /** A part of the same stage that must be done first (3B waits for 3A: the plan and schedule come first). */
+  after?: StepId
 }
 
 export const STEPS: StepDef[] = [
@@ -126,7 +128,7 @@ export const STEPS: StepDef[] = [
       { key: 'constructionStart', label: 'Planned construction start', kind: 'date', required: true },
       { key: 'scheduleFile', label: 'Baseline Construction Schedule', kind: 'file', required: true },
     ] },
-  { id: 's3b', code: '3B', title: 'Quality Inspection & Monitoring Plan', team: 'Quality Engineer', doer: 'pm-or-quality', documents: ['Inspection and Test Plan (ITP)'],
+  { id: 's3b', code: '3B', title: 'Quality Inspection & Monitoring Plan', team: 'Quality Engineer', doer: 'pm-or-quality', after: 's3a', documents: ['Inspection and Test Plan (ITP)'],
     description: 'The Inspection and Test Plan with the 11 mandatory hold points, and the three-level quality control system for this project.',
     fields: [
       { key: 'itp', label: 'Inspection and Test Plan (ITP)', kind: 'file', required: true },
@@ -250,7 +252,13 @@ export function currentPhase(project: Project): Phase | null {
 /** True when `step` belongs to the phase the project is at, so it can be worked on now. */
 export function isStepOpen(project: Project, step: StepId) {
   const phase = currentPhase(project)
-  return !!phase && phase.steps.includes(step) && !isStepDone(project, step)
+  return !!phase && phase.steps.includes(step) && !isStepDone(project, step) && !waitingFor(project, step)
+}
+
+/** The part of the stage this step waits for, while it isn't done (3B waits for 3A). */
+export function waitingFor(project: Project, step: StepId): StepDef | null {
+  const after = stepById(step).after
+  return after && !isStepDone(project, after) ? stepById(after) : null
 }
 
 /** Has the project reached (or passed) this phase? */
