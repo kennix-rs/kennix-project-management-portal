@@ -9,7 +9,7 @@ It runs in one of two modes:
 
 ## Preview logins
 
-Password `Preview@123` for all:
+Password `Preview@123` for all. The sign-in page offers these accounts only in `npm run dev` and in the browser preview mode; a build on the live API (`VITE_DATA_MODE=api`) neither shows them nor contains the password, unless `VITE_PREVIEW_LOGINS=true`. The accounts:
 
 - `rajat.khurana@kennix.in`: Project Manager (reports to Deepak)
 - `sahil.grover@kennix.in`: Project Manager (reports to Deepak)
