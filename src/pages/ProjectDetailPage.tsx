@@ -11,8 +11,8 @@ import { Fact, FileName, PhaseStrip, StatusBadge, StatusFields } from '../compon
 import { Badge, Button, Card, Field, Progress } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
-import { crmStatus, currentPhase, isReadOnly, moneySummary, percentDone, phaseOpenedAt, plannedCompletion } from '../lib/rules'
-import { daysBetween, formatDate, formatINR } from '../lib/utils'
+import { crmStatus, currentPhase, initialPaid, isReadOnly, paidPercent, percentDone, phaseOpenedAt, plannedCompletion } from '../lib/rules'
+import { daysBetween, formatDate, hideMoney } from '../lib/utils'
 import { projectService } from '../services/projectService'
 import type { Project } from '../types'
 
@@ -73,7 +73,7 @@ export function ProjectDetailPage() {
         <Tabs.Trigger className="tab-trigger" value="stages">Stages & approvals</Tabs.Trigger>
         <Tabs.Trigger className="tab-trigger" value="construction">Construction</Tabs.Trigger>
         <Tabs.Trigger className="tab-trigger" value="quality">Quality</Tabs.Trigger>
-        <Tabs.Trigger className="tab-trigger" value="payments">Budget & payments</Tabs.Trigger>
+        <Tabs.Trigger className="tab-trigger" value="payments">Payments</Tabs.Trigger>
         <Tabs.Trigger className="tab-trigger" value="changes">Customer & changes</Tabs.Trigger>
         <Tabs.Trigger className="tab-trigger" value="documents">Documents</Tabs.Trigger>
         <Tabs.Trigger className="tab-trigger" value="notes">Notes & activity ({project.comments.length})</Tabs.Trigger>
@@ -98,7 +98,7 @@ export function ProjectDetailPage() {
               <Button className="mt-3" variant="secondary" onClick={async () => { if (await run(() => projectService.addComment(project.journeyId, comment, user), 'Note added')) setComment('') }}><MessageSquarePlus size={15}/> Add note</Button>
             </div>}
           </Card>
-          <Card><div className="section-title"><div><h2>Activity</h2><p>Every change, newest first</p></div></div><div className="timeline p-5">{project.activities.map(item => <div key={item.id} className="timeline-item"><strong className="text-xs text-slate-900">{item.type}</strong><p className="mt-0.5 text-xs text-slate-600">{item.description}</p><span className="text-[10px] text-slate-400">{item.actor} · {formatDate(item.createdAt)}</span></div>)}</div></Card>
+          <Card><div className="section-title"><div><h2>Activity</h2><p>Every change, newest first</p></div></div><div className="timeline p-5">{project.activities.map(item => <div key={item.id} className="timeline-item"><strong className="text-xs text-slate-900">{item.type}</strong><p className="mt-0.5 text-xs text-slate-600">{hideMoney(item.description)}</p><span className="text-[10px] text-slate-400">{item.actor} · {formatDate(item.createdAt)}</span></div>)}</div></Card>
         </div>
       </Tabs.Content>
     </Tabs.Root></FilesJourney.Provider></ProjectNav.Provider>
@@ -107,7 +107,6 @@ export function ProjectDetailPage() {
 
 function Overview({ project }: { project: Project }) {
   const h = project.handover
-  const money = moneySummary(project)
   const completion = plannedCompletion(project)
   return <div className="grid gap-5 lg:grid-cols-2">
     <div className="space-y-5">
@@ -115,10 +114,10 @@ function Overview({ project }: { project: Project }) {
         <h2 className="text-sm font-bold text-slate-900">Handover from Architecture & CRM</h2>
         <p className="mt-1 text-xs text-slate-500">Joint handover meeting {formatDate(h.meetingAt)} with {h.architect} (architect), {h.contractor} (contractor) and {h.projectManager} (project manager)</p>
         <dl className="mt-4 grid gap-4 sm:grid-cols-2">
-          <Fact label="Final quotation" value={`${h.finalQuotation.number} · ${formatINR(h.finalQuotation.amount)}`}/>
+          <Fact label="Final quotation" value={<>{h.finalQuotation.number} · <FileName name={h.finalQuotation.fileName}/></>}/>
           <Fact label="Tri-party agreement" value={`${h.agreement.number} · signed ${formatDate(h.agreement.signedOn, false)}`}/>
           <Fact label="Building permit" value={`${h.approvals.permit} · ${h.approvals.authority} · ${formatDate(h.approvals.approvedOn, false)}`}/>
-          <Fact label="Initial payment (20%)" value={`${formatINR(h.initialPayment.received)} of ${formatINR(h.initialPayment.due)} (token ${formatINR(h.initialPayment.token)})`}/>
+          <Fact label="Initial payment (20%)" value={initialPaid(project) ? 'Received in full (confirmed by Finance)' : 'With Finance'}/>
           <Fact label="GFC drawings · BOQ" value={<><FileName name={h.approvals.gfcFileName}/> · <FileName name={h.boqFileName}/></>}/>
           <Fact label="Sales" value={h.salesOwner}/>
           <div className="sm:col-span-2"><Fact label="Notes" value={h.notes}/></div>
@@ -130,7 +129,7 @@ function Overview({ project }: { project: Project }) {
           <Fact label="Property type" value={h.propertyType}/><Fact label="Package" value={h.packageType}/>
           <Fact label="Plot size" value={h.plotSize}/><Fact label="Built-up area · floors" value={`${h.builtUpArea} · ${h.floors}`}/>
           <Fact label="Planned completion" value={completion ? formatDate(completion, false) : 'At stage 3A'}/>
-          <Fact label="Contract value" value={`${formatINR(money.contractValue)} · ${formatINR(money.balance)} to receive`}/>
+          <Fact label="Payments" value={`${paidPercent(project)}% of the contract confirmed by Finance`}/>
         </dl>
       </Card>
     </div>

@@ -5,7 +5,7 @@ import { Card, EmptyState, PageHeader, Progress } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
 import { CRM_STATUSES } from '../lib/checklists'
-import { crmStatus, currentPhase, moneySummary, percentDone, PIPELINE_GROUPS, statusFields } from '../lib/rules'
+import { crmStatus, currentPhase, percentDone, PIPELINE_GROUPS, statusFields, waitingForFinance } from '../lib/rules'
 import { cn, formatDate } from '../lib/utils'
 import type { Project } from '../types'
 
@@ -13,7 +13,7 @@ const VIEWS = [
   { key: 'active', label: 'Active', test: (project: Project) => !project.closed },
   { key: 'construction', label: 'Under construction', test: (project: Project) => currentPhase(project)?.id === 'construction' },
   { key: 'ncr', label: 'Open NCRs', test: (project: Project) => project.ncrs.some(ncr => !ncr.closed) },
-  { key: 'payment', label: 'Payment pending', test: (project: Project) => moneySummary(project).pendingAmount > 0 },
+  { key: 'payment', label: 'Waiting for Finance', test: (project: Project) => waitingForFinance(project) },
   { key: 'closed', label: 'Closed', test: (project: Project) => !!project.closed },
   { key: 'all', label: 'All', test: () => true },
 ] as const

@@ -42,7 +42,8 @@ describe('Project Management portal', () => {
     expect(within(await tile('Active projects')).getByText('9')).toBeInTheDocument()
     expect(within(await tile('Under construction')).getByText('2')).toBeInTheDocument()
     expect(within(await tile('Waiting for Quality')).getByText('3')).toBeInTheDocument()
-    expect(within(await tile('Milestone payments pending')).getByText('1')).toBeInTheDocument()
+    // Ritika Jain's waterproofing payment and Harjit Walia's final settlement are with Finance.
+    expect(within(await tile('Waiting for Finance')).getByText('2')).toBeInTheDocument()
     expect(screen.getByRole('heading', { name: 'Your projects' })).toBeInTheDocument()
     expect(screen.queryByText('Arriving from Architecture')).not.toBeInTheDocument()
   })
@@ -77,14 +78,17 @@ describe('Project Management portal', () => {
     expect(within(stage).getAllByText('Columns cast and cured')[0]).toBeInTheDocument()
     for (const radio of within(stage).getAllByRole('radio', { name: 'Yes' })) fireEvent.click(radio)
     fireEvent.click(within(stage).getByRole('button', { name: /Issue quality clearance/ }))
-    await waitFor(() => expect(screen.getAllByText('Quality Inspection Cleared').length).toBeGreaterThan(0))
+    // The clearance requests the customer's payment; Finance collects it (CRM corrections 2).
+    await waitFor(() => expect(screen.getAllByText('Milestone Payment Pending').length).toBeGreaterThan(0))
     const cleared = screen.getByRole('region', { name: 'Construction stage: Structural Work' })
-    // The stage's badge and its inspection history both say so.
-    expect(within(cleared).getAllByText('Cleared')).toHaveLength(2)
+    expect(within(cleared).getByText('Payment with Finance')).toBeInTheDocument()
+    expect(within(cleared).getByText('Cleared')).toBeInTheDocument()
     expect(within(cleared).getByText('All 14 checks passed')).toBeInTheDocument()
-    // Stage 7 is the project manager's: the Quality Engineer can't recommend the payment.
-    expect(within(cleared).getByText('Cleared: the project manager recommends the milestone payment.')).toBeInTheDocument()
-    expect(within(cleared).queryByRole('button', { name: /Recommend milestone payment/ })).not.toBeInTheDocument()
+    expect(within(cleared).getByText('Payment requested: the customer pays 20% of the contract for Structural Work')).toBeInTheDocument()
+    expect(within(cleared).getByText(/Masonry Work starts once Finance confirms it/)).toBeInTheDocument()
+    // No amount anywhere on the stage, and nobody in Project Management records a payment.
+    expect(cleared.textContent).not.toMatch(/₹/)
+    expect(within(cleared).queryByRole('button', { name: /Record payment|Recommend/ })).not.toBeInTheDocument()
   })
 
   it('raises an NCR when an item fails, with the corrective action', async () => {

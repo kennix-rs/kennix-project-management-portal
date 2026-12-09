@@ -1,14 +1,13 @@
-import { ArrowRight, BadgeIndianRupee, CheckCircle2, ClipboardPlus, Lock, Send, ShieldCheck, Undo2, UserRoundCog, XCircle } from 'lucide-react'
+import { ArrowRight, CheckCircle2, ClipboardPlus, Lock, Send, ShieldCheck, Undo2, UserRoundCog, XCircle } from 'lucide-react'
 import { useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
 import { DEFECT_LIABILITY_MONTHS, FINAL_INSPECTION } from '../../lib/checklists'
 import {
-  canManageProject, canSignOff, CHECKPOINTS, checkpointChecks, checkpointMissing, closeMissing, finalInspectionNoItems, isQuality, isStepDone, isStepOpen,
-  moneySummary, signerLabel,
+  canManageProject, canSignOff, CHECKPOINTS, checkpointChecks, checkpointMissing, closeMissing, finalInspectionNoItems, isQuality, isStepDone, isStepOpen, signerLabel,
 } from '../../lib/rules'
-import { formatDate, formatINR, parseAmount, today } from '../../lib/utils'
-import { projectService } from '../../services/projectService'
+import { formatDate, today } from '../../lib/utils'
+import { DATA_MODE, projectService } from '../../services/projectService'
 import type { Priority, Project, ServiceCategory, SignedCheckpointId, Snag, SnagSource } from '../../types'
 import { Fact, FileInput, FileName, Missing } from '../pm'
 import { missingTarget, useProjectNav } from './nav'
@@ -78,35 +77,35 @@ export function AllocationPanel({ project, readOnly }: { project: Project; readO
   </div>
 }
 
-/** Stage 12A: the reconciliation of the contract value with everything received, and the final settlement. */
-export function SettlementPanel({ project, readOnly }: { project: Project; readOnly: boolean }) {
+/**
+ * Stage 12A and the NOC are Finance's (CRM corrections 2): Finance collects the final settlement (the last 5% and the
+ * approved variations), completes the Final Financial Reconciliation and the Finance Manager signs the NOC that
+ * checkpoint 4 waits for. The team sees where it stands, never an amount.
+ */
+export function SettlementPanel({ project }: { project: Project; readOnly: boolean }) {
   const { user } = useAuth()
   const { run } = useData()
-  const money = moneySummary(project)
-  const [amount, setAmount] = useState(money.balance ? String(money.balance) : '')
-  const [reference, setReference] = useState('')
-  const [paidAt, setPaidAt] = useState('')
   if (!user) return null
-  return <div className="space-y-3">
-    <dl className="grid gap-4 sm:grid-cols-3">
-      <Fact label="Contract value" value={`${formatINR(money.contractValue)}${money.variations ? ` (incl. ${formatINR(money.variations)} variations)` : ''}`}/>
-      <Fact label="Received" value={formatINR(money.received)}/>
-      <Fact label="Balance" value={<span className={money.balance ? 'text-red-700' : 'text-green-700'}>{formatINR(money.balance)}</span>}/>
-    </dl>
-    <div className="overflow-hidden rounded-lg border border-slate-200 text-xs">
-      <div className="flex justify-between gap-3 border-b border-slate-100 bg-slate-50 px-3 py-2"><span>Initial 20% (collected by Architecture)</span><strong className="whitespace-nowrap">{formatINR(money.initial)}</strong></div>
-      <div className="flex justify-between gap-3 border-b border-slate-100 px-3 py-2"><span>Milestone payments received ({money.milestones.filter(item => item.received).length} of 9)</span><strong className="whitespace-nowrap">{formatINR(money.milestonesReceived)}</strong></div>
-      {project.settlements.map(payment => <div key={payment.id} className="flex justify-between gap-3 border-b border-slate-100 px-3 py-2 last:border-0"><span>Final settlement · {payment.reference} · {formatDate(payment.paidAt, false)}</span><strong className="whitespace-nowrap">{formatINR(payment.amount)}</strong></div>)}
-    </div>
-    <p className="text-[11px] text-slate-500">Final settlement = 5% of the contract ({formatINR(money.finalSettlementDue - money.variations)}) plus approved variations ({formatINR(money.variations)}).</p>
-    {!readOnly && isStepOpen(project, 's12a') && canManageProject(user, project) && money.balance > 0 && <div className="space-y-3 rounded-lg border border-slate-200 p-3">
-      <span className="block text-xs font-semibold text-slate-700">Record a payment received by Finance & Accounts</span>
-      <div className="grid gap-3 sm:grid-cols-3">
-        <Field label="Amount (₹)" required hint={parseAmount(amount) ? formatINR(parseAmount(amount)) : undefined}><input inputMode="numeric" value={amount} onChange={event => setAmount(event.target.value)}/></Field>
-        <Field label="Payment reference" required><input value={reference} onChange={event => setReference(event.target.value)} placeholder="UTR or receipt number"/></Field>
-        <Field label="Received on" required><input type="date" value={paidAt} onChange={event => setPaidAt(event.target.value)}/></Field>
-      </div>
-      <Button variant="gold" onClick={async () => { if (await run(() => projectService.recordSettlement(project.journeyId, { amount: parseAmount(amount), reference, paidAt }, user), 'Payment recorded')) { setReference(''); setPaidAt('') } }}><BadgeIndianRupee size={15}/> Record payment</Button>
+  const accepted = isStepDone(project, 's11')
+  const reconciled = isStepDone(project, 's12a')
+  const steps: [string, boolean, string][] = [
+    ['Final settlement requested from the customer (5% plus approved variations)', accepted, accepted ? 'After the customer’s acceptance (stage 11)' : 'Once the customer accepts (stage 11)'],
+    ['Final Financial Reconciliation (stage 12A) by Finance', reconciled, reconciled ? `${project.steps.s12a?.completedBy ?? 'Finance'} · ${formatDate(project.steps.s12a!.completedAt!, false)}` : 'Finance completes it once every payment is in'],
+    ['NOC (no dues) signed by the Finance Manager', !!project.noc, project.noc ? `${project.noc.number} · ${project.noc.signedBy} · ${formatDate(project.noc.signedAt, false)}` : 'After the reconciliation; checkpoint 4 waits for it'],
+  ]
+  const preview = DATA_MODE === 'local' && !project.closed && accepted && (!reconciled || !project.noc)
+  return <div className="space-y-3" role="status">
+    <ol className="overflow-hidden rounded-lg border border-slate-200 text-xs">
+      {steps.map(([label, done, detail]) => <li key={label} className="flex items-start justify-between gap-3 border-b border-slate-100 px-3 py-2 last:border-0">
+        <span className="flex items-start gap-2">{done ? <CheckCircle2 size={14} className="mt-0.5 shrink-0 text-green-600"/> : <Lock size={14} className="mt-0.5 shrink-0 text-slate-400"/>}<span><strong className="block text-slate-800">{label}</strong><span className="text-slate-500">{detail}</span></span></span>
+        <Badge tone={done ? 'green' : 'slate'} className="shrink-0">{done ? 'Done' : 'With Finance'}</Badge>
+      </li>)}
+    </ol>
+    <p className="text-[11px] text-slate-500">Amounts are with Finance: only Finance, the customer and the super admin see them.</p>
+    {preview && <div className="flex flex-wrap items-center gap-2 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
+      <span className="text-[11px] text-violet-800">Browser preview: there is no Finance team here.</span>
+      {!reconciled ? <Button variant="secondary" onClick={() => run(() => projectService.previewFinance(project.journeyId, { kind: 'settlement' }, user), 'Finance completed stage 12A (preview)')}>Settle and reconcile as Finance (preview)</Button>
+        : <Button variant="secondary" onClick={() => run(() => projectService.previewFinance(project.journeyId, { kind: 'noc' }, user), 'Finance signed the NOC (preview)')}>Sign the NOC as Finance (preview)</Button>}
     </div>}
   </div>
 }

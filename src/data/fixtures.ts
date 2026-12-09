@@ -30,6 +30,9 @@ export const previewUsers: User[] = [
 const userName = (id: string) => previewUsers.find(user => user.id === id)?.name ?? id
 const HEAD = 'Deepak Joshi'
 const QE = 'Anjali Rao'
+/** Finance's preview users (they sign in to the Finance portal, not here). */
+const FINANCE = 'Aakash Verma'
+const FINANCE_MANAGER = 'Rohini Iyer'
 const ist = (date: string, time = '10:00') => new Date(`${date}T${time}:00+05:30`).toISOString()
 const plusDays = (iso: string, days: number) => new Date(new Date(iso).getTime() + days * 86_400_000).toISOString()
 const day = (iso: string) => today(new Date(iso))
@@ -400,13 +403,15 @@ function buildProject(row: Row): Project {
         inspection.result = { at: when, by: QE, answers: Object.fromEntries(stageChecklist(stage).map(item => [item.key, { answer: 'Yes' as const, comment: '' }])), consultant: structural ? 'Er. Mohan Lal, StruCheck Consultants (Level 3)' : '', testReports: TESTS[stage] ? `${stage}-test-report.pdf` : '', outcome: 'Cleared' }
         record.cleared = { at: when, by: QE }
         event(project, 'Quality clearance issued', `Checkpoint 2 for ${title} (${inspection.id}).`, QE, when)
-      } else if (step === 'rec') {
+        // The clearance requests the customer's milestone payment; Finance collects it (CRM corrections 2).
         rec += 1
-        record.milestone.recommended = { at: when, by: pm, amount: milestoneAmount(project, stage), note: 'Verified progress; as per the tri-party agreement.', reference: seq('REC', rec) }
-        event(project, 'Milestone payment recommended', `${seq('REC', rec)}: ${title}.`, pm, when)
+        record.milestone.recommended = { at: when, by: QE, amount: milestoneAmount(project, stage), note: 'Requested when the stage was cleared', reference: seq('REC', rec) }
+        event(project, 'Payment requested', `${title}: the customer’s ${CONSTRUCTION_STAGES.find(item => item.id === stage)!.percent}% payment is requested; Finance collects it.`, QE, when)
+      } else if (step === 'rec') {
+        // Kept for the timeline: the payment is requested at the clearance now.
       } else {
-        record.milestone.received = { at: when, reference: `NEFT-HDFC-${suffix}-${String(rec).padStart(2, '0')}`, recordedBy: pm, amount: record.milestone.recommended!.amount }
-        event(project, 'Milestone payment received', `${title}.`, pm, when)
+        record.milestone.received = { at: when, reference: `NEFT-HDFC-${suffix}-${String(rec).padStart(2, '0')}`, recordedBy: FINANCE, amount: record.milestone.recommended!.amount }
+        event(project, 'Payment confirmed by Finance', `${title}: Finance confirmed the customer’s payment.`, FINANCE, when)
       }
     } else {
       const step = key as StepId
@@ -415,8 +420,12 @@ function buildProject(row: Row): Project {
       else if (step === 's9') complete(step, when, QE)
       else if (step === 's12a') {
         const money = moneySummary(project)
-        project.settlements.push({ id: id('PAY'), amount: money.balance, reference: `NEFT-HDFC-${suffix}-FS`, paidAt: plusDays(when, -1), recordedBy: pm })
-        complete(step, when, pm)
+        project.settlements.push({ id: id('PAY'), amount: money.balance, reference: `NEFT-HDFC-${suffix}-FS`, paidAt: plusDays(when, -1), recordedBy: FINANCE })
+        complete(step, when, FINANCE)
+        // The Finance Manager signs the NOC (no dues) after the reconciliation; checkpoint 4 waits for it.
+        const signedAt = plusDays(when, 0.1)
+        project.noc = { number: project.journeyId.replace('KX-', 'KX-NOC-'), signedBy: FINANCE_MANAGER, signedAt, remarks: 'No dues: every payment received.' }
+        event(project, 'NOC signed by Finance', `${project.noc.number}: project completion and release certificate (no dues).`, FINANCE_MANAGER, signedAt)
       } else complete(step, when, pm)
       if (step === 's10' && times.get('s9')) closedSnags(project, at('s9'), when)
     }
@@ -455,7 +464,7 @@ const incoming: IncomingProject[] = [
   {
     journeyId: 'KX-2026-000147', reference: 'KX-PR-2026-000147',
     customer: { name: 'Devinder Grewal', mobile: '+91 9876500147', email: 'devinder.grewal@example.com', location: 'Mullanpur', city: 'New Chandigarh', state: 'Punjab', pincode: '140901' },
-    architect: 'Farhan Siddiqui', contractor: shivalik, packageType: 'Ultra Luxury', finalQuotation: 3_41_50_000, readySince: '2026-11-14T11:30:00.000Z',
+    architect: 'Farhan Siddiqui', contractor: shivalik, packageType: 'Ultra Luxury', finalQuotationNumber: 'FQ-000147', readySince: '2026-11-14T11:30:00.000Z',
     note: 'Construction readiness (Architecture checkpoint 4) signed off; the joint handover meeting with the architect, the contractor and the project manager is next.',
   },
 ]

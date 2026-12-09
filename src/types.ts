@@ -60,14 +60,15 @@ export interface ArchitectureHandover {
   plotSize: string
   builtUpArea: string
   floors: string
-  finalQuotation: { number: string; amount: number; fileName: string }
+  /** The amount is Finance's: the API never sends it to the team (CRM corrections 2, item 18); the preview keeps it for the backend's demo. */
+  finalQuotation: { number: string; amount?: number; fileName: string }
   agreement: { number: string; fileName: string; signedOn: string }
   approvals: { authority: string; permit: string; approvedOn: string; gfcFileName: string }
   boqFileName: string
   /** Frozen plan, structural, MEP and coordinated drawings. */
   drawings: string
-  /** 20% of the final quotation, collected by Architecture (the token counts towards it). */
-  initialPayment: { due: number; received: number; token: number }
+  /** 20% of the final quotation, confirmed by Finance before the handover (the token counts towards it). The API sends only `paid`. */
+  initialPayment: { paid?: boolean; due?: number; received?: number; token?: number }
   notes: string
 }
 
@@ -136,10 +137,10 @@ export interface NonConformance {
   closed?: { at: string; by: string }
 }
 
-/** Stage 7: the Milestone Payment Recommendation and Finance's receipt. */
+/** Stage 7: the payment requested when the stage is cleared, and Finance's confirmation (amounts are Finance's). */
 export interface Milestone {
-  recommended?: { at: string; by: string; amount: number; note: string; reference: string }
-  received?: { at: string; reference: string; recordedBy: string; amount: number }
+  recommended?: { at: string; by: string; amount?: number; note: string; reference: string }
+  received?: { at: string; reference: string; recordedBy: string; amount?: number }
 }
 
 /** Stages 5–8 for one construction stage: execution, inspection (checkpoint 2), payment. */
@@ -330,8 +331,10 @@ export interface Project {
   escalations: Escalation[]
   risks: Risk[]
   snags: Snag[]
-  /** Stage 12A: the final settlement towards the balance (variations and the last 5%). */
+  /** Stage 12A: the final settlement towards the balance (variations and the last 5%), recorded by Finance. */
   settlements: Payment[]
+  /** The project completion and release certificate (no dues), signed by the Finance Manager; checkpoint 4 waits for it. */
+  noc?: { number: string; signedBy: string; signedAt: string; remarks: string }
   /** Stage 14: the Warranty & Defect Liability Register. */
   warranty?: { startsOn: string; endsOn: string; contact: string; register: string; by: string; at: string }
   serviceRequests: ServiceRequest[]
@@ -348,7 +351,7 @@ export interface IncomingProject {
   architect: string
   contractor: string
   packageType: PackageType
-  finalQuotation: number
+  finalQuotationNumber: string
   readySince: string
   note: string
 }

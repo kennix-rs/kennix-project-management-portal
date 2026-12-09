@@ -6,7 +6,7 @@
  * before it is done, and a done stage is frozen.
  */
 import {
-  type CheckItem, CONSTRUCTION_STAGES, constructionStage, type CrmStatus, DEFECT_LIABILITY_MONTHS, FINAL_INSPECTION, FINAL_SETTLEMENT_PERCENT,
+  type CheckItem, CONSTRUCTION_STAGES, constructionStage, type CrmStatus, DEFECT_LIABILITY_MONTHS, FINAL_INSPECTION, FINAL_SETTLEMENT_PERCENT, INITIAL_PERCENT,
   HANDOVER_CHECKLIST, HANDOVER_KIT, KICKOFF_ATTENDEES, MANDATORY_DOCUMENTS, READINESS_CHECKLIST, stageChecklist, stageWorks, statusOwner, WALKTHROUGH_ACTIVITIES,
 } from './checklists'
 import { addMonths, formatINR, isValidDate, parseAmount, timeOf, today } from './utils'
@@ -59,7 +59,7 @@ export const CYCLE_PARTS = [
   { code: '6C', title: 'Budget & Payment Monitoring', text: 'Contract value, variations, milestone payments.' },
   { code: '6D', title: 'Customer Communication & Reporting', text: 'Every contact with the customer and the reports shared.' },
   { code: 'CP2', title: 'Stage-wise Quality & Milestone Verification', text: 'The Quality Engineer clears each construction stage.' },
-  { code: '7', title: 'Milestone Payment Recommendation', text: 'Based on verified progress and contractual payment terms.' },
+  { code: '7', title: 'Milestone Payment Request', text: 'Requested from the customer when the Quality Engineer clears the stage; Finance collects it and the next stage starts once Finance confirms it.' },
   { code: '8', title: 'Change Management & Escalation Resolution', text: 'Continuous throughout construction.' },
 ] as const
 
@@ -83,7 +83,8 @@ export interface StepField {
   blockingMessage?: string
 }
 
-export type Doer = 'pm' | 'quality' | 'pm-or-quality'
+/** Finance completes stage 12A in its own portal (CRM corrections 2): nobody here records it. */
+export type Doer = 'pm' | 'quality' | 'pm-or-quality' | 'finance'
 
 export interface StepDef {
   id: StepId
@@ -170,7 +171,7 @@ export const STEPS: StepDef[] = [
       { key: 'acceptanceForm', label: 'Customer Final Inspection & Acceptance Form', kind: 'file', required: true },
       { key: 'handoverDate', label: 'Final handover date', kind: 'date', required: true },
     ] },
-  { id: 's12a', code: '12A', title: 'Final Financial Reconciliation', team: 'Finance', doer: 'pm', documents: ['Final Financial Reconciliation Statement'],
+  { id: 's12a', code: '12A', title: 'Final Financial Reconciliation', team: 'Finance', doer: 'finance', documents: ['Final Financial Reconciliation Statement'],
     description: 'Contract value with the approved variations against everything received: the initial 20%, every milestone and the final settlement.',
     fields: [
       { key: 'statement', label: 'Final Financial Reconciliation Statement', kind: 'file', required: true },
@@ -227,10 +228,22 @@ export function isCheckpointDone(project: Project, checkpoint: SignedCheckpointI
   return !!project.checkpoints[checkpoint]?.signedOff
 }
 
-/** A construction stage is through the cycle once it is cleared (checkpoint 2) and its milestone payment recommended (stage 7). */
+/** Finance has confirmed the stage's milestone payment (CRM corrections 2, item 19). */
+export function isMilestonePaid(project: Project, stage: ConstructionStageId) {
+  return !!project.construction.stages[stage]?.milestone.received
+}
+
+/**
+ * A construction stage is through the cycle once it is cleared (checkpoint 2) and Finance has confirmed its
+ * milestone payment. A stage whose next stage had started before Finance confirmed payments counts as done too.
+ */
 export function isConstructionStageDone(project: Project, stage: ConstructionStageId) {
   const record = project.construction.stages[stage]
-  return !!record?.cleared && !!record.milestone.recommended
+  if (!record?.cleared) return false
+  if (isMilestonePaid(project, stage)) return true
+  const index = CONSTRUCTION_STAGES.findIndex(item => item.id === stage)
+  const next = CONSTRUCTION_STAGES[index + 1]
+  return !!next && !!project.construction.stages[next.id]?.startedAt
 }
 
 export function isConstructionDone(project: Project) {
@@ -295,7 +308,7 @@ export function phaseOpenedAt(project: Project) {
 
 // --- Construction cycle (stages 5–8) -----------------------------------------------------------
 
-export type ConstructionStageState = 'Not started' | 'In progress' | 'Inspection pending' | 'Rectification pending' | 'Cleared' | 'Milestone recommended' | 'Paid'
+export type ConstructionStageState = 'Not started' | 'In progress' | 'Inspection pending' | 'Rectification pending' | 'Payment with Finance' | 'Paid'
 
 export function latestInspection(project: Project, stage: ConstructionStageId): Inspection | undefined {
   return project.construction.stages[stage]?.inspections.at(-1)
@@ -326,8 +339,7 @@ export function constructionStageState(project: Project, stage: ConstructionStag
   const record = project.construction.stages[stage]
   if (!record?.startedAt) return 'Not started'
   if (record.milestone.received) return 'Paid'
-  if (record.milestone.recommended) return 'Milestone recommended'
-  if (record.cleared) return 'Cleared'
+  if (record.cleared) return 'Payment with Finance'
   const ncr = openNcr(project, stage)
   if (ncr && !ncr.rectified) return 'Rectification pending'
   const latest = latestInspection(project, stage)
@@ -335,7 +347,7 @@ export function constructionStageState(project: Project, stage: ConstructionStag
   return 'In progress'
 }
 
-/** The construction stage the cycle is on: the first one not yet cleared and recommended. */
+/** The construction stage the cycle is on: the first one not yet cleared and paid. */
 export function currentConstructionStage(project: Project) {
   return CONSTRUCTION_STAGES.find(stage => !isConstructionStageDone(project, stage.id)) ?? null
 }
@@ -348,7 +360,7 @@ export function stageStartMissing(project: Project, stage: ConstructionStageId):
   const index = CONSTRUCTION_STAGES.findIndex(item => item.id === stage)
   const previous = CONSTRUCTION_STAGES[index - 1]
   if (previous && !project.construction.stages[previous.id]?.cleared) return [`${previous.title}: quality clearance (checkpoint 2)`]
-  if (previous && !project.construction.stages[previous.id]?.milestone.recommended) return [`${previous.title}: milestone payment recommendation (stage 7)`]
+  if (previous && !isMilestonePaid(project, previous.id)) return [`${previous.title}: Finance to confirm the customer’s ${previous.percent}% payment`]
   return []
 }
 
@@ -514,6 +526,7 @@ export function checkpointChecks(project: Project, checkpoint: SignedCheckpointI
       { label: 'Handover documentation ready (stage 12B)', ok: isStepDone(project, 's12b') },
       { label: 'No open snag', ok: project.snags.every(snag => snag.status === 'Closed') },
       { label: 'No open customer escalation', ok: project.escalations.every(item => !!item.resolved) },
+      { label: 'NOC signed by Finance (no dues)', ok: !!project.noc },
     ]
   }
 }
@@ -535,8 +548,43 @@ export function awaitingSignOff(project: Project): SignedCheckpointId | null {
 
 // --- Money ---------------------------------------------------------------------------------------
 
-/** Contract value as the tri-party agreement set it: the final quotation. */
-export const contractBase = (project: Project) => project.handover.finalQuotation.amount
+/**
+ * Amounts belong to Finance (CRM corrections 2, item 18): the API never sends them to the team, and no screen of
+ * this portal shows them. The preview's data keeps them only so the backend's demo is the same story.
+ */
+export const contractBase = (project: Project) => project.handover.finalQuotation.amount ?? 0
+
+/** The 20% initial payment was received before the handover (Architecture stage 12, confirmed by Finance). */
+export function initialPaid(project: Project) {
+  const initial = project.handover.initialPayment
+  return initial.paid ?? ((initial.due ?? 0) > 0 && (initial.received ?? 0) >= (initial.due ?? 0))
+}
+
+/** Construction stages cleared whose milestone payment Finance hasn't confirmed yet. */
+export function paymentsWithFinance(project: Project) {
+  return CONSTRUCTION_STAGES.filter(stage => constructionStageState(project, stage.id) === 'Payment with Finance' && !isConstructionStageDone(project, stage.id))
+}
+
+/** A payment the project is waiting for Finance to confirm: a cleared stage's milestone, or the final settlement. */
+export function waitingForFinance(project: Project) {
+  return paymentsWithFinance(project).length > 0 || (isStepDone(project, 's11') && !isStepDone(project, 's12a')) || (isStepDone(project, 's12a') && !project.noc && !isCheckpointDone(project, 'cp4'))
+}
+
+/** The share of the contract Finance has confirmed: 20% before the handover, then each paid milestone. */
+export function paidPercent(project: Project) {
+  return (initialPaid(project) ? INITIAL_PERCENT : 0) + CONSTRUCTION_STAGES.filter(stage => isMilestonePaid(project, stage.id)).reduce((total, stage) => total + stage.percent, 0)
+    + (isStepDone(project, 's12a') ? FINAL_SETTLEMENT_PERCENT : 0)
+}
+
+/** The payment the customer makes next, as a percentage, and what it waits for. */
+export function nextPayment(project: Project): { title: string; percent: number; status: string } | null {
+  const waiting = paymentsWithFinance(project)[0]
+  if (waiting) return { title: `${waiting.title} milestone`, percent: waiting.percent, status: 'Requested from the customer; Finance is collecting it' }
+  const upcoming = CONSTRUCTION_STAGES.find(stage => !isMilestonePaid(project, stage.id) && !isConstructionStageDone(project, stage.id))
+  if (upcoming) return { title: `${upcoming.title} milestone`, percent: upcoming.percent, status: `Due when the Quality Engineer clears ${upcoming.title}` }
+  if (!isStepDone(project, 's12a')) return { title: 'Final settlement (plus approved variations)', percent: FINAL_SETTLEMENT_PERCENT, status: isStepDone(project, 's11') ? 'Requested from the customer; Finance is collecting it' : 'Due after the customer’s acceptance (stage 11)' }
+  return null
+}
 
 export function milestoneAmount(project: Project, stage: ConstructionStageId) {
   return Math.round(contractBase(project) * constructionStage(stage).percent / 100)
@@ -559,11 +607,11 @@ export function moneySummary(project: Project) {
   const base = contractBase(project)
   const variations = approvedVariations(project)
   const contractValue = base + variations
-  const initial = project.handover.initialPayment.received
+  const initial = project.handover.initialPayment.received ?? 0
   const milestones = CONSTRUCTION_STAGES.map(stage => ({ stage, amount: milestoneAmount(project, stage.id), ...project.construction.stages[stage.id]?.milestone }))
   const milestonesReceived = milestones.reduce((total, item) => total + (item.received?.amount ?? 0), 0)
   const milestonesRecommendedUnpaid = milestones.filter(item => item.recommended && !item.received)
-  const settlement = project.settlements.reduce((total, payment) => total + payment.amount, 0)
+  const settlement = project.settlements.reduce((total, payment) => total + (payment.amount ?? 0), 0)
   const received = initial + milestonesReceived + settlement
   const finalSettlementDue = Math.round(base * FINAL_SETTLEMENT_PERCENT / 100) + variations
   return {
@@ -603,7 +651,7 @@ function statusOf(project: Project): CrmStatus {
     const state = constructionStageState(project, stage.id)
     if (state === 'Rectification pending') return 'Quality Rectification Pending'
     if (state === 'Inspection pending') return 'Quality Inspection Pending'
-    if (state === 'Cleared') return 'Quality Inspection Cleared'
+    if (state === 'Payment with Finance') return 'Milestone Payment Pending'
     if (state === 'In progress') return stage.status as CrmStatus
     // Not started: the stage before it is through the cycle.
     const index = CONSTRUCTION_STAGES.indexOf(stage)
@@ -643,11 +691,13 @@ export function statusFields(project: Project): StatusField[] {
     : cleared ? { label: 'Quality', value: `Cleared up to ${CONSTRUCTION_STAGES.filter(stage => project.construction.stages[stage.id]?.cleared).at(-1)!.title}`, tone: 'green' }
     : { label: 'Quality', value: 'No inspection yet', tone: 'slate' }
 
-  const money = moneySummary(project)
-  const payment: StatusField = money.milestonesRecommendedUnpaid.length ? { label: 'Payment', value: `Milestone payment pending · ${formatINR(money.pendingAmount)}`, tone: 'amber' }
-    : isStepDone(project, 's12a') ? { label: 'Payment', value: 'Fully settled', tone: 'green' }
-    : isStepDone(project, 's11') ? { label: 'Payment', value: `Final settlement · ${formatINR(money.balance)} due`, tone: 'amber' }
-    : { label: 'Payment', value: `Up to date · ${formatINR(money.received)} received`, tone: 'green' }
+  // Percentages and Finance's confirmation only: amounts are Finance's (CRM corrections 2, item 18).
+  const withFinance = paymentsWithFinance(project)
+  const payment: StatusField = withFinance.length ? { label: 'Payment', value: `With Finance · ${withFinance.map(stage => `${stage.title} ${stage.percent}%`).join(', ')}`, tone: 'amber' }
+    : project.noc ? { label: 'Payment', value: `No dues · NOC ${project.noc.number}`, tone: 'green' }
+    : isStepDone(project, 's12a') ? { label: 'Payment', value: 'Fully settled · NOC with Finance', tone: 'green' }
+    : isStepDone(project, 's11') ? { label: 'Payment', value: 'Final settlement (5%) with Finance', tone: 'amber' }
+    : { label: 'Payment', value: `Up to date · ${paidPercent(project)}% paid`, tone: 'green' }
 
   const awaitingCustomer = project.changes.filter(change => !change.decision && !change.customerApproval).length
   const awaitingHead = project.changes.filter(change => !change.decision && change.customerApproval).length
@@ -713,6 +763,7 @@ export function canManageProject(user: User, project: Project) {
 export function canDoStep(user: User, project: Project, step: StepId) {
   const doer = stepById(step).doer
   if (doer === 'quality') return user.role === 'quality_engineer'
+  if (doer === 'finance') return false
   if (doer === 'pm-or-quality') return user.role === 'quality_engineer' || canManageProject(user, project)
   return canManageProject(user, project)
 }

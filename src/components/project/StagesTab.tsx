@@ -2,7 +2,7 @@ import { ChevronDown, ChevronRight, Lock } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { CONSTRUCTION_STAGES } from '../../lib/checklists'
 import {
-  constructionStageState, currentConstructionStage, currentPhase, CYCLE_PARTS, isPhaseDone, isStepDone, PHASES, stepById, waitingFor, type Phase,
+  constructionStageState, currentConstructionStage, currentPhase, CYCLE_PARTS, isConstructionStageDone, isPhaseDone, isStepDone, PHASES, stepById, waitingFor, type Phase,
 } from '../../lib/rules'
 import { cn, formatDate } from '../../lib/utils'
 import type { Project, StepId } from '../../types'
@@ -66,11 +66,11 @@ function PhaseStatus({ project, phase, done, isCurrent }: { project: Project; ph
 
 function CycleSummary({ project, onOpen }: { project: Project; onOpen: () => void }) {
   return <div className="space-y-3">
-    <p className="text-xs leading-5 text-slate-600">Stages 5 to 8 operate as a recurring cycle throughout construction rather than a one-time activity: for every construction stage the contractor executes (5), KENNIX monitors (6A–6D), the Quality Engineer verifies (checkpoint 2) and the project manager recommends the milestone payment (7); changes and escalations (8) run all along.</p>
+    <p className="text-xs leading-5 text-slate-600">Stages 5 to 8 operate as a recurring cycle throughout construction rather than a one-time activity: for every construction stage the contractor executes (5), KENNIX monitors (6A–6D), the Quality Engineer verifies (checkpoint 2), which requests the customer’s milestone payment (7) that Finance confirms; changes and escalations (8) run all along.</p>
     <div className="flex flex-wrap gap-1.5">{CYCLE_PARTS.map(part => <span key={part.code} title={part.text} className="flow-step">{part.code} · {part.title}</span>)}</div>
     <div className="flex flex-wrap gap-1.5">{CONSTRUCTION_STAGES.map(stage => {
       const state = constructionStageState(project, stage.id)
-      return <span key={stage.id} className={cn('flow-step', ['Milestone recommended', 'Paid'].includes(state) && 'done', currentConstructionStage(project)?.id === stage.id && project.construction.startedAt && 'current', state === 'Rectification pending' && 'bad')}>{stage.title}: {state}</span>
+      return <span key={stage.id} className={cn('flow-step', isConstructionStageDone(project, stage.id) && 'done', currentConstructionStage(project)?.id === stage.id && project.construction.startedAt && 'current', state === 'Rectification pending' && 'bad')}>{stage.title}: {state}</span>
     })}</div>
     <Button variant="secondary" size="sm" onClick={onOpen}>Open the construction cycle</Button>
   </div>
@@ -87,7 +87,8 @@ function StepBody({ project, step, parallel, readOnly }: { project: Project; ste
     {step === 's10' && <div className="mb-4"><SnagPanel project={project} readOnly={readOnly || done}/></div>}
     {step === 's11' && <div className="mb-4"><SnagPanel project={project} only="Customer walkthrough" readOnly={readOnly || done}/></div>}
     {step === 's12a' && <div className="mb-4"><SettlementPanel project={project} readOnly={readOnly || done}/></div>}
-    {done ? <StepSummary project={project} step={step}/>
+    {def.doer === 'finance' && !done ? null
+      : done ? <StepSummary project={project} step={step}/>
       : first ? <p className="flex items-center gap-2 rounded-lg bg-slate-50 p-3 text-xs text-slate-600"><Lock size={13}/> Opens once {first.code} · {first.title} is done.</p>
       : <StepForm key={`${project.journeyId}-${step}`} project={project} step={step} readOnly={readOnly}/>}
   </div>
