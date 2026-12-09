@@ -3,11 +3,11 @@
  * and enforces its rules. Screens only talk to this class, so an API-backed version can replace it
  * later (as ApiCrmService did for Telesales).
  */
-import { CONSTRUCTION_STAGES, constructionStage, stageChecklist } from '../lib/checklists'
+import { CONSTRUCTION_STAGES, constructionStage, stageChecklist, stageWorks } from '../lib/checklists'
 import {
   canDoStep, canManageProject, canSignOff, changesOpen, CHECKPOINTS, checkpointMissing, closeMissing, currentPhase, finalInspectionNoItems, hasReached,
   inspectionMissing, isCheckpointDone, isQuality, isStepDone, isStepOpen, milestoneAmount, moneySummary, openNcr, PHASES, registersOpen, signerLabel,
-  stageStartMissing, stepBlocker, stepById, stepMissing, warrantyEnds,
+  stageStartMissing, stepBlocker, stepById, stepMissing, waitingFor, warrantyEnds, worksLocked, worksMissing,
 } from '../lib/rules'
 import { createInitialState, PASSWORD, previewUsers } from '../data/fixtures'
 import { formatINR, isValidDate, makeId, nextNumber, now, timeOf, today } from '../lib/utils'
@@ -17,7 +17,7 @@ import type {
 } from '../types'
 
 import {
-  ApiProjectManagementService, type ChangeInput, type InspectionRequestInput, type InspectionResultInput, type MaterialInput, type PaymentInput, type ReportInput,
+  ApiProjectManagementService, type ChangeInput, type InspectionRequestInput, type InspectionResultInput, type MaterialInput, type ReportInput,
   type RiskInput, type ServiceRequestInput, type SnagInput, type TestInput,
 } from './apiProjectService'
 import { ProjectError } from './errors'
@@ -26,7 +26,7 @@ export const STORAGE_KEY = 'kennix.project-management.state.v1'
 
 export { ProjectError }
 export type {
-  ChangeInput, InspectionRequestInput, InspectionResultInput, MaterialInput, PaymentInput, ReportInput, RiskInput, ServiceRequestInput, SnagInput, TestInput,
+  ChangeInput, InspectionRequestInput, InspectionResultInput, MaterialInput, ReportInput, RiskInput, ServiceRequestInput, SnagInput, TestInput,
 }
 
 const notFuture = (value: string, label: string, at = today()) => {
@@ -90,6 +90,8 @@ export class LocalProjectManagementService {
 
   private openStep(project: Project, step: StepId) {
     if (isStepDone(project, step)) throw new ProjectError(`Stage ${stepById(step).code} is done and frozen`)
+    const first = waitingFor(project, step)
+    if (first) throw new ProjectError(`Stage ${stepById(step).code} opens after stage ${first.code} (${first.title}) is done`)
     if (!isStepOpen(project, step)) {
       const phase = currentPhase(project)
       throw new ProjectError(`Stage ${stepById(step).code} opens after ${phase?.label ?? 'the earlier stages'}`)
@@ -124,6 +126,7 @@ export class LocalProjectManagementService {
   private stepActor(project: Project, step: StepId, actor: User) {
     if (canDoStep(actor, project, step)) return
     const doer = stepById(step).doer
+    if (doer === 'finance') throw new ProjectError('Finance completes the final financial reconciliation (stage 12A) in the Finance portal')
     throw new ProjectError(doer === 'quality' ? `Stage ${stepById(step).code} is recorded by the Quality Engineer` : `Stage ${stepById(step).code} is recorded by the project’s project manager or the Head of Project Management`)
   }
 
@@ -265,6 +268,43 @@ export class LocalProjectManagementService {
     })
   }
 
+  /**
+   * The project manager records which of the contractor's works for the stage are done, each with its date
+   * (an empty date takes one off). Item 17: the inspection request waits for every work.
+   */
+  async recordWorks(journeyId: string, stage: ConstructionStageId, works: Record<string, string>, actor: User) {
+    this.change(state => {
+      const project = this.managed(state, journeyId, actor)
+      const locked = worksLocked(project, stage)
+      if (locked) throw new ProjectError(locked)
+      const record = project.construction.stages[stage]!
+      const items = stageWorks(stage)
+      const unknown = Object.keys(works).filter(key => !items.some(item => item.key === key))
+      if (unknown.length) throw new ProjectError('Unknown work for this stage', unknown)
+      const next = { ...record.works }
+      const added: string[] = []
+      const removed: string[] = []
+      for (const item of items) {
+        if (!(item.key in works)) continue
+        const doneOn = works[item.key].trim()
+        if (!doneOn) {
+          if (next[item.key]) { delete next[item.key]; removed.push(item.label) }
+          continue
+        }
+        if (!isValidDate(doneOn)) throw new ProjectError(`${item.label}: pick the date it was done`)
+        notFuture(doneOn, `date for “${item.label}”`)
+        if (doneOn < record.startedAt!.slice(0, 10)) throw new ProjectError(`${item.label}: it can’t be done before the stage started`)
+        if (next[item.key]?.doneOn === doneOn) continue
+        next[item.key] = { doneOn, by: actor.name, at: now().toISOString() }
+        added.push(`${item.label} (${doneOn})`)
+      }
+      if (!added.length && !removed.length) throw new ProjectError('Tick the works the contractor has finished, with the date')
+      record.works = next
+      const count = `${Object.keys(next).length} of ${items.length} works done`
+      this.log(project, actor, 'Works recorded', `${constructionStage(stage).title}: ${[added.length ? `done: ${added.join('; ')}` : '', removed.length ? `taken off: ${removed.join('; ')}` : ''].filter(Boolean).join(' · ')}. ${count}.`)
+    })
+  }
+
   /** Stage-wise quality approval: the contractor finishes, checks its own work (Level 1) and raises a Work Inspection Request. */
   async raiseInspection(journeyId: string, stage: ConstructionStageId, input: InspectionRequestInput, actor: User) {
     this.change(state => {
@@ -280,9 +320,13 @@ export class LocalProjectManagementService {
       if (!input.internalQcBy.trim()) missing.push('Contractor’s internal quality check done by')
       if (input.internalQcNotes.trim().length < 5) missing.push('What the contractor checked')
       if (!input.photos.trim()) missing.push('Photos of the completed work')
+      const works = worksMissing(project, stage)
+      if (works.length) throw new ProjectError('Record every work the contractor finished before asking for the inspection', works)
       if (missing.length) throw new ProjectError('The inspection request needs a few more details', missing)
       notFuture(input.workCompletedOn, 'completion date')
       if (input.workCompletedOn < record.startedAt.slice(0, 10)) throw new ProjectError('The work can’t be completed before the stage started')
+      const lastWork = Object.values(record.works ?? {}).map(item => item.doneOn).sort().at(-1)
+      if (lastWork && input.workCompletedOn < lastWork) throw new ProjectError('The stage can’t be completed before its last work was done')
       const all = Object.values(project.construction.stages).flatMap(item => item?.inspections ?? [])
       const inspection: Inspection = {
         id: nextNumber('WIR', all), requestedAt: now().toISOString(), requestedBy: actor.name, workCompletedOn: input.workCompletedOn,
@@ -319,7 +363,12 @@ export class LocalProjectManagementService {
         return
       }
       record.cleared = { at, by: actor.name }
-      this.log(project, actor, 'Quality clearance issued', `Checkpoint 2 for ${constructionStage(stage).title} (${inspection.id}): the work meets the approved quality standards. Milestone completion verified.`)
+      // Stage 7: the milestone payment is requested from the customer at once and Finance collects it (CRM corrections 2).
+      const all = Object.values(project.construction.stages).filter(item => item?.milestone.recommended).map(item => ({ id: item!.milestone.recommended!.reference }))
+      record.milestone.recommended = { at, by: actor.name, amount: milestoneAmount(project, stage), note: 'Requested when the stage was cleared', reference: nextNumber('REC', all) }
+      const definition = constructionStage(stage)
+      this.log(project, actor, 'Quality clearance issued', `Checkpoint 2 for ${definition.title} (${inspection.id}): the work meets the approved quality standards. Milestone completion verified.`)
+      this.log(project, actor, 'Payment requested', `${definition.title}: the customer’s ${definition.percent}% payment is requested; Finance collects it. The next stage starts once Finance confirms it.`)
     })
   }
 
@@ -343,37 +392,6 @@ export class LocalProjectManagementService {
       }
       record.inspections.push(reinspection)
       this.log(project, actor, 'Rectified', `${ncr.id}: ${input.notes.trim()} Reinspection requested (${reinspection.id}).`)
-    })
-  }
-
-  /** Stage 7: the Milestone Payment Recommendation, after the stage is cleared. */
-  async recommendMilestone(journeyId: string, stage: ConstructionStageId, note: string, actor: User) {
-    this.change(state => {
-      const project = this.managed(state, journeyId, actor)
-      this.inConstruction(project)
-      const record = project.construction.stages[stage]
-      if (!record?.cleared) throw new ProjectError('Recommend the milestone payment once the stage is cleared (checkpoint 2)')
-      if (record.milestone.recommended) throw new ProjectError('The milestone payment is already recommended')
-      const amount = milestoneAmount(project, stage)
-      const all = Object.values(project.construction.stages).filter(item => item?.milestone.recommended).map(item => ({ id: item!.milestone.recommended!.reference }))
-      record.milestone.recommended = { at: now().toISOString(), by: actor.name, amount, note: note.trim(), reference: nextNumber('REC', all) }
-      this.log(project, actor, 'Milestone payment recommended', `${record.milestone.recommended.reference}: ${constructionStage(stage).title}, ${constructionStage(stage).percent}% of the contract value = ${formatINR(amount)}. With Finance.`)
-    })
-  }
-
-  /** Finance & Accounts receives the milestone payment (recorded by the project manager or the Head). */
-  async recordMilestonePayment(journeyId: string, stage: ConstructionStageId, input: { reference: string; paidAt: string }, actor: User) {
-    this.change(state => {
-      const project = this.managed(state, journeyId, actor)
-      const record = project.construction.stages[stage]
-      const recommended = record?.milestone.recommended
-      if (!recommended) throw new ProjectError('The milestone payment isn’t recommended yet')
-      if (record.milestone.received) throw new ProjectError('This milestone payment is already received')
-      if (!input.reference.trim()) throw new ProjectError('Enter the payment reference (UTR or receipt number)')
-      notFuture(input.paidAt, 'payment date')
-      if (input.paidAt.slice(0, 10) < recommended.at.slice(0, 10)) throw new ProjectError('The payment can’t be received before it was recommended')
-      record.milestone.received = { at: input.paidAt, reference: input.reference.trim(), recordedBy: actor.name, amount: recommended.amount }
-      this.log(project, actor, 'Milestone payment received', `${constructionStage(stage).title}: ${formatINR(recommended.amount)} (${input.reference.trim()}).`)
     })
   }
 
@@ -655,21 +673,40 @@ export class LocalProjectManagementService {
     })
   }
 
-  // --- Stage 12A: final settlement ----------------------------------------------------------
+  // --- Finance, in the browser preview only ---------------------------------------------------
 
-  async recordSettlement(journeyId: string, input: PaymentInput, actor: User) {
+  /**
+   * The browser preview has no Finance team, so a stand-in moves the demo on: it confirms a cleared stage's milestone
+   * payment, or the final settlement and stage 12A, or signs the NOC, as Finance would in its own portal. On the
+   * backend (API mode) only Finance and the super admin can do these.
+   */
+  async previewFinance(journeyId: string, action: { kind: 'milestone'; stage: ConstructionStageId } | { kind: 'settlement' } | { kind: 'noc' }, actor: User) {
+    void actor
+    const finance = 'Rohini Iyer (Finance, preview)'
     this.change(state => {
-      const project = this.managed(state, journeyId, actor)
-      this.openStep(project, 's12a')
-      const unpaid = CONSTRUCTION_STAGES.filter(stage => !project.construction.stages[stage.id]?.milestone.received)
-      if (unpaid.length) throw new ProjectError('Receive every milestone payment before the final settlement', unpaid.map(stage => stage.title))
-      const { balance } = moneySummary(project)
-      if (!(input.amount > 0)) throw new ProjectError('Enter the amount received')
-      if (input.amount > balance) throw new ProjectError(`That's more than the ${formatINR(balance)} still due`)
-      if (!input.reference.trim()) throw new ProjectError('Enter the payment reference (UTR or receipt number)')
-      notFuture(input.paidAt, 'payment date')
-      project.settlements.push({ id: makeId('PAY'), amount: Math.round(input.amount), reference: input.reference.trim(), paidAt: input.paidAt, recordedBy: actor.name })
-      this.log(project, actor, 'Final settlement received', `${formatINR(input.amount)} (${input.reference.trim()}).`)
+      const project = state.projects.find(item => item.journeyId === journeyId)
+      if (!project) throw new ProjectError('Project not found')
+      const at = now().toISOString()
+      if (action.kind === 'milestone') {
+        const record = project.construction.stages[action.stage]
+        if (!record?.cleared || record.milestone.received) throw new ProjectError('There is no payment for Finance to confirm on this stage')
+        record.milestone.received = { at, reference: `PREVIEW-${action.stage.toUpperCase()}`, recordedBy: finance, amount: record.milestone.recommended?.amount ?? milestoneAmount(project, action.stage) }
+        this.log(project, { name: finance } as User, 'Payment confirmed by Finance', `${constructionStage(action.stage).title} (${constructionStage(action.stage).percent}%): Finance confirmed the payment.`)
+        return
+      }
+      if (action.kind === 'settlement') {
+        if (!isStepDone(project, 's11') || isStepDone(project, 's12a')) throw new ProjectError('The final settlement isn’t with Finance')
+        const unpaid = CONSTRUCTION_STAGES.filter(stage => !project.construction.stages[stage.id]?.milestone.received)
+        if (unpaid.length) throw new ProjectError('Finance confirms every milestone payment first', unpaid.map(stage => stage.title))
+        const { balance } = moneySummary(project)
+        if (balance > 0) project.settlements.push({ id: makeId('PAY'), amount: balance, reference: 'PREVIEW-SETTLEMENT', paidAt: today(), recordedBy: finance })
+        project.steps.s12a = { data: { statement: 'Final-financial-reconciliation.pdf', notes: '' }, savedAt: at, completedAt: at, completedBy: finance }
+        this.log(project, { name: finance } as User, 'Stage done', 'Stage 12A: Finance completed the final financial reconciliation (balance nil).')
+        return
+      }
+      if (!isStepDone(project, 's12a') || project.noc) throw new ProjectError('Finance signs the NOC after the final financial reconciliation')
+      project.noc = { number: project.journeyId.replace('KX-', 'KX-NOC-'), signedBy: finance, signedAt: at, remarks: '' }
+      this.log(project, { name: finance } as User, 'NOC signed by Finance', `${project.noc.number}: Finance signed the project completion and release certificate (no dues). Checkpoint 4 can be signed off.`)
     })
   }
 

@@ -2,10 +2,10 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { ARCHITECTURE_DEMO_JOURNEYS, createInitialState, previewUsers } from '../data/fixtures'
 import {
   COMMON_CHECKS, CONSTRUCTION_STAGES, CRM_STATUSES, FINAL_INSPECTION, FINAL_SECTIONS, FINAL_SETTLEMENT_PERCENT, HANDOVER_KIT, HOLD_POINTS, INITIAL_PERCENT,
-  MANDATORY_DOCUMENTS, QUALITY_LEVELS, stageChecklist, WALKTHROUGH_ACTIVITIES,
+  MANDATORY_DOCUMENTS, QUALITY_LEVELS, stageChecklist, stageWorks, WALKTHROUGH_ACTIVITIES,
 } from '../lib/checklists'
 import {
-  canSignOff, CHECKPOINTS, checkpointMissing, constructionStageState, crmStatus, currentPhase, documentRegister, isStepDone, moneySummary, PHASES, plannedVsActual,
+  canDoStep, canSignOff, CHECKPOINTS, checkpointMissing, constructionStageState, crmStatus, currentPhase, documentRegister, isStepDone, isStepOpen, moneySummary, paidPercent, PHASES, plannedVsActual,
   stageStartMissing, statusFields, stepMissing, STEPS, visibleProjects,
 } from '../lib/rules'
 import { STORAGE_KEY, ProjectError, LocalProjectManagementService } from '../services/projectService'
@@ -67,13 +67,16 @@ describe('the document', () => {
     expect(CONSTRUCTION_STAGES.reduce((total, stage) => total + stage.percent, 0) + INITIAL_PERCENT + FINAL_SETTLEMENT_PERCENT).toBe(100)
   })
 
-  it('puts each hold point in its construction stage, with the five common checks', () => {
-    expect(stageChecklist('foundation').map(item => item.key)).toEqual(['HP1', 'HP2', 'HP3', ...COMMON_CHECKS.map(item => item.key)])
-    expect(stageChecklist('structure').map(item => item.key).slice(0, 2)).toEqual(['HP4', 'HP5'])
-    expect(stageChecklist('mep').map(item => item.key).slice(0, 3)).toEqual(['HP6', 'HP7', 'HP9'])
-    expect(stageChecklist('waterproofing')[0].key).toBe('HP8')
-    expect(stageChecklist('finishing')[0].key).toBe('HP10')
-    expect(stageChecklist('plinth')).toHaveLength(5)
+  it('puts the contractor’s works first, then each hold point in its construction stage, then the five common checks', () => {
+    const holds = (stage: Parameters<typeof stageChecklist>[0]) => stageChecklist(stage).filter(item => item.key.startsWith('HP')).map(item => item.key)
+    const works = (stage: Parameters<typeof stageChecklist>[0]) => stageWorks(stage).map(item => item.key)
+    expect(stageChecklist('foundation').map(item => item.key)).toEqual([...works('foundation'), 'HP1', 'HP2', 'HP3', ...COMMON_CHECKS.map(item => item.key)])
+    expect(holds('structure')).toEqual(['HP4', 'HP5'])
+    expect(holds('mep')).toEqual(['HP6', 'HP7', 'HP9'])
+    expect(holds('waterproofing')).toEqual(['HP8'])
+    expect(holds('finishing')).toEqual(['HP10'])
+    expect(stageChecklist('plinth')).toHaveLength(stageWorks('plinth').length + 5)
+    for (const stage of CONSTRUCTION_STAGES) expect(stageWorks(stage.id).length).toBeGreaterThanOrEqual(5)
     expect(HOLD_POINTS.find(point => point.number === 11)!.stage).toBe('s9')
   })
 })
@@ -95,7 +98,7 @@ describe('demo data', () => {
     })
     expect(sunita.projectManagerId).toBe(rajat.id)
     expect(crmStatus(sunita).status).toBe('Documentation Verification In Progress')
-    expect(state.incoming[0]).toMatchObject({ journeyId: 'KX-2026-000147', customer: { name: 'Devinder Grewal' }, architect: 'Farhan Siddiqui', finalQuotation: 3_41_50_000 })
+    expect(state.incoming[0]).toMatchObject({ journeyId: 'KX-2026-000147', customer: { name: 'Devinder Grewal' }, architect: 'Farhan Siddiqui', finalQuotationNumber: 'FQ-000147' })
   })
 
   it('has a project at every part of the flow', () => {
@@ -223,6 +226,10 @@ describe('stage 3: planning and the quality plan', () => {
       start = new Date(start.getTime() + stage.days * 86_400_000)
       plan[`${stage.id}Finish`] = start.toISOString().slice(0, 10)
     }
+    // 3B (the quality plan) waits for 3A: the plan and the schedule come first (CRM corrections 2, item 13).
+    const itpFirst = { itp: 'ITP.pdf', qualityEngineer: 'Anjali Rao', consultant: 'StruCheck Consultants', lab: 'Punjab Testing Labs', holdPoints: 'All 11 hold points are in the ITP' }
+    await refused(service.completeStep('KX-2026-000124', 's3b', itpFirst, anjali), /Stage 3B opens after stage 3A \(Construction Planning & Scheduling\) is done/)
+    expect(isStepOpen(await project('KX-2026-000124'), 's3b')).toBe(false)
     const p = await project('KX-2026-000124')
     expect(stepMissing(p, 's3a', { ...plan, plinthFinish: '2026-12-02' })).toContain('Plinth Work: finish on or after the start')
     expect(stepMissing(p, 's3a', { ...plan, foundationStart: '2026-11-20' })).toContain('Foundation: starts on or after the construction start')
@@ -279,11 +286,26 @@ describe('the construction cycle (stages 5–8, checkpoint 2)', () => {
   it('goes through inspection, NCR, rectification, reinspection, clearance and the milestone payment', async () => {
     // Aman Chopra (452): foundation in progress.
     const request = { workCompletedOn: '2026-11-15', internalQcBy: 'Er. Harish Rawat', internalQcNotes: 'Levels, steel and cover checked.', photos: 'footings.jpg' }
+    // Item 17: the project manager records the contractor's works before asking for the inspection.
+    const works = stageWorks('foundation')
+    await expect(service.raiseInspection('KX-2025-000452', 'foundation', request, sahil)).rejects.toMatchObject({ missing: works.map(item => `Work done: ${item.label}`) })
+    await refused(service.recordWorks('KX-2025-000452', 'foundation', { W1: '2026-11-15' }, anjali), /project manager records this/)
+    await refused(service.recordWorks('KX-2025-000452', 'foundation', { W1: '2026-11-17' }, sahil), /can’t be in the future/)
+    await refused(service.recordWorks('KX-2025-000452', 'foundation', { W1: '2020-01-01' }, sahil), /before the stage started/)
+    await refused(service.recordWorks('KX-2025-000452', 'foundation', { W99: '2026-11-15' }, sahil), /Unknown work/)
+    await service.recordWorks('KX-2025-000452', 'foundation', { W1: '2026-11-14', W2: '2026-11-14' }, sahil)
+    await expect(service.raiseInspection('KX-2025-000452', 'foundation', request, sahil)).rejects.toMatchObject({ missing: works.slice(2).map(item => `Work done: ${item.label}`) })
+    await service.recordWorks('KX-2025-000452', 'foundation', { W2: '' }, sahil)
+    expect(Object.keys((await project('KX-2025-000452')).construction.stages.foundation!.works!)).toEqual(['W1'])
+    await service.recordWorks('KX-2025-000452', 'foundation', Object.fromEntries(works.map(item => [item.key, '2026-11-15'])), sahil)
+    await refused(service.raiseInspection('KX-2025-000452', 'foundation', { ...request, workCompletedOn: '2026-11-14' }, sahil), /before its last work was done/)
+    expect(stageChecklist('foundation').slice(0, works.length).map(item => item.group)).toEqual(works.map(() => 'Works done by the contractor'))
     await expect(service.raiseInspection('KX-2025-000452', 'foundation', { ...request, internalQcBy: '', photos: '' }, sahil)).rejects.toMatchObject({ missing: ['Contractor’s internal quality check done by', 'Photos of the completed work'] })
     await refused(service.raiseInspection('KX-2025-000452', 'foundation', request, anjali), /project manager records this/)
     await service.raiseInspection('KX-2025-000452', 'foundation', request, sahil)
     expect(await status('KX-2025-000452')).toBe('Quality Inspection Pending')
     await refused(service.raiseInspection('KX-2025-000452', 'foundation', request, sahil), /already waiting/)
+    await refused(service.recordWorks('KX-2025-000452', 'foundation', { W1: '' }, sahil), /with the Quality Engineer/)
 
     const result = { consultant: 'StruCheck', testReports: '', correctiveAction: '', dueOn: '' }
     await refused(service.recordInspection('KX-2025-000452', 'foundation', { ...result, answers: answers('foundation') }, sahil), /Only the Quality Engineer/)
@@ -296,25 +318,28 @@ describe('the construction cycle (stages 5–8, checkpoint 2)', () => {
     expect(failed.ncrs[0]).toMatchObject({ id: 'NCR-001', items: ['Hold point 3: Footing Reinforcement'] })
     expect(statusFields(failed)[1].value).toBe('Rectification pending · NCR-001')
     await refused(service.raiseInspection('KX-2025-000452', 'foundation', request, sahil), /NCR is open/)
-    await refused(service.recommendMilestone('KX-2025-000452', 'foundation', '', sahil), /once the stage is cleared/)
+    expect(failed.construction.stages.foundation!.milestone.recommended).toBeUndefined()
 
     await service.rectifyNcr('KX-2025-000452', 'NCR-001', { notes: 'Cover blocks fixed on F4 and F7.', photos: 'cover-blocks.jpg' }, sahil)
     expect(await status('KX-2025-000452')).toBe('Quality Inspection Pending')
     await service.recordInspection('KX-2025-000452', 'foundation', { ...result, answers: answers('foundation') }, anjali)
     const cleared = await project('KX-2025-000452')
-    expect(crmStatus(cleared).status).toBe('Quality Inspection Cleared')
+    // The clearance requests the customer's payment at once; Finance collects it (CRM corrections 2).
+    expect(crmStatus(cleared).status).toBe('Milestone Payment Pending')
+    expect(cleared.construction.stages.foundation!.milestone.recommended).toMatchObject({ by: 'Anjali Rao', reference: 'REC-001', note: 'Requested when the stage was cleared' })
+    expect(statusFields(cleared)[2]).toMatchObject({ value: 'With Finance · Foundation 10%', tone: 'amber' })
+    expect(statusFields(cleared).map(field => field.value).join(' ')).not.toMatch(/₹/)
     expect(cleared.ncrs[0].closed).toBeTruthy()
     expect(cleared.construction.stages.foundation!.inspections.map(item => [item.id, item.reinspectionOf ?? '', item.result?.outcome])).toEqual([['WIR-001', '', 'Non-conformance'], ['WIR-002', 'NCR-001', 'Cleared']])
-    expect(stageStartMissing(cleared, 'plinth')).toEqual(['Foundation: milestone payment recommendation (stage 7)'])
+    expect(stageStartMissing(cleared, 'plinth')).toEqual(['Foundation: Finance to confirm the customer’s 10% payment'])
+    await expect(service.startStage('KX-2025-000452', 'plinth', '2026-11-16', sahil)).rejects.toMatchObject({ missing: ['Foundation: Finance to confirm the customer’s 10% payment'] })
 
-    await service.recommendMilestone('KX-2025-000452', 'foundation', 'Verified', sahil)
-    const recommended = await project('KX-2025-000452')
-    expect(recommended.construction.stages.foundation!.milestone.recommended).toMatchObject({ amount: 22_40_000, reference: 'REC-001' })
-    expect(crmStatus(recommended).status).toBe('Milestone Payment Pending')
-    await refused(service.recordMilestonePayment('KX-2025-000452', 'foundation', { reference: '', paidAt: '2026-11-16' }, sahil), /reference/)
-    await service.recordMilestonePayment('KX-2025-000452', 'foundation', { reference: 'NEFT-1', paidAt: '2026-11-16' }, sahil)
-    expect(await status('KX-2025-000452')).toBe('Quality Inspection Cleared')
-    expect(moneySummary(await project('KX-2025-000452')).milestonesReceived).toBe(22_40_000)
+    // The browser preview stands in for Finance, which confirms it in its own portal.
+    await service.previewFinance('KX-2025-000452', { kind: 'milestone', stage: 'foundation' }, sahil)
+    const paid = await project('KX-2025-000452')
+    expect(paid.construction.stages.foundation!.milestone.received).toMatchObject({ recordedBy: 'Rohini Iyer (Finance, preview)' })
+    expect(crmStatus(paid).status).toBe('Quality Inspection Cleared')
+    expect(paidPercent(paid)).toBe(30)
     await service.startStage('KX-2025-000452', 'plinth', '2026-11-16', sahil)
     expect(await status('KX-2025-000452')).toBe('Plinth Work In Progress')
   })
@@ -329,10 +354,14 @@ describe('the construction cycle (stages 5–8, checkpoint 2)', () => {
     expect(constructionStageState(vivek, 'mep')).toBe('Rectification pending')
   })
 
-  it('starts the next stage only after the stage before it is cleared and recommended', async () => {
+  it('starts the next stage only after the stage before it is cleared and Finance has confirmed its payment', async () => {
+    // Ritika Jain (409): waterproofing cleared; its 5% payment is with Finance.
     const ritika = await project('KX-2025-000409')
-    expect(stageStartMissing(ritika, 'plastering')).toEqual([])
-    expect(stageStartMissing(ritika, 'flooring')).toEqual(['Plastering: quality clearance (checkpoint 2)'])
+    expect(constructionStageState(ritika, 'waterproofing')).toBe('Payment with Finance')
+    expect(stageStartMissing(ritika, 'plastering')).toEqual(['Waterproofing: Finance to confirm the customer’s 5% payment'])
+    await service.previewFinance('KX-2025-000409', { kind: 'milestone', stage: 'waterproofing' }, rajat)
+    expect(stageStartMissing(await project('KX-2025-000409'), 'plastering')).toEqual([])
+    expect(stageStartMissing(await project('KX-2025-000409'), 'flooring')).toEqual(['Plastering: quality clearance (checkpoint 2)'])
     await refused(service.startStage('KX-2025-000409', 'plastering', '2026-11-01', rajat), /before the stage before it was cleared/)
   })
 
@@ -436,23 +465,35 @@ describe('stages 11 and 12: walkthrough, settlement, documentation', () => {
     expect(await status('KX-2025-000355')).toBe('Customer Acceptance Received')
   })
 
-  it('settles the last 5% and the approved variations before the reconciliation is done', async () => {
-    // Harjit Walia (342): VO-001 (₹3.5 L) approved; 5% of ₹2.2 Cr = ₹11 L.
+  it('leaves the final settlement and stage 12A to Finance, and checkpoint 4 waits for its NOC', async () => {
+    // Harjit Walia (342): VO-001 (₹3.5 L) approved; 5% of ₹2.2 Cr = ₹11 L, all with Finance.
     const harjit = await project('KX-2025-000342')
     expect(moneySummary(harjit)).toMatchObject({ base: 2_20_00_000, variations: 3_50_000, finalSettlementDue: 14_50_000, balance: 14_50_000 })
-    await refused(service.recordSettlement('KX-2025-000342', { amount: 20_00_000, reference: 'NEFT', paidAt: '2026-11-15' }, rajat), /more than/)
-    await service.recordSettlement('KX-2025-000342', { amount: 14_50_000, reference: 'NEFT-FS', paidAt: '2026-11-15' }, rajat)
-    await service.completeStep('KX-2025-000342', 's12a', { statement: 'Reconciliation.pdf' }, rajat)
-    expect(statusFields(await project('KX-2025-000342'))[2].value).toBe('Fully settled')
+    expect(statusFields(harjit)[2].value).toBe('Final settlement (5%) with Finance')
+    expect(canDoStep(rajat, harjit, 's12a')).toBe(false)
+    await refused(service.completeStep('KX-2025-000342', 's12a', { statement: 'Reconciliation.pdf' }, rajat), /Finance completes the final financial reconciliation/)
+    await refused(service.previewFinance('KX-2025-000342', { kind: 'noc' }, rajat), /after the final financial reconciliation/)
+    await service.previewFinance('KX-2025-000342', { kind: 'settlement' }, rajat)
+    const settled = await project('KX-2025-000342')
+    expect(moneySummary(settled).balance).toBe(0)
+    expect(settled.steps.s12a?.completedBy).toBe('Rohini Iyer (Finance, preview)')
+    expect(statusFields(settled)[2].value).toBe('Fully settled · NOC with Finance')
     const kit = { ...allYes(HANDOVER_KIT), handoverChecklist: 'Checklist.pdf' }
     await expect(service.completeStep('KX-2025-000342', 's12b', { ...kit, KIT1: 'N/A' }, rajat)).rejects.toMatchObject({ missing: ['Property keys (not optional)'] })
     await service.completeStep('KX-2025-000342', 's12b', { ...kit, KIT8: 'N/A' }, rajat)
-    expect(currentPhase(await project('KX-2025-000342'))!.id).toBe('cp4')
+    const ready = await project('KX-2025-000342')
+    expect(currentPhase(ready)!.id).toBe('cp4')
+    expect(checkpointMissing(ready, 'cp4')).toContain('NOC signed by Finance (no dues)')
+    await service.previewFinance('KX-2025-000342', { kind: 'noc' }, rajat)
+    const noc = (await project('KX-2025-000342')).noc
+    expect(noc).toMatchObject({ number: 'KX-NOC-2025-000342' })
+    expect(checkpointMissing(await project('KX-2025-000342'), 'cp4')).not.toContain('NOC signed by Finance (no dues)')
+    expect(statusFields(await project('KX-2025-000342'))[2].value).toBe('No dues · NOC KX-NOC-2025-000342')
   })
 
   it('refuses the final settlement while a milestone payment is outstanding', async () => {
     edit(state => { byId(state, 'KX-2025-000342').construction.stages.finishing!.milestone.received = undefined })
-    await expect(service.recordSettlement('KX-2025-000342', { amount: 1, reference: 'X', paidAt: '2026-11-15' }, rajat)).rejects.toMatchObject({ missing: ['Painting & Finishing'] })
+    await expect(service.previewFinance('KX-2025-000342', { kind: 'settlement' }, rajat)).rejects.toMatchObject({ missing: ['Painting & Finishing'] })
   })
 })
 

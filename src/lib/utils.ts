@@ -107,3 +107,8 @@ export function makeId(prefix: string) {
   sequence += 1
   return `${prefix}-${Date.now().toString(36)}${sequence.toString(36)}`
 }
+
+/** Amounts in an activity are Finance's (CRM corrections 2): the team sees "₹ (with Finance)" instead. */
+export function hideMoney(text: string) {
+  return text.replace(/₹\s?[\d,]+(?:\.\d+)?(?:\s?(?:Cr|L|lakh|crore)\b)?/g, '₹ (with Finance)')
+}

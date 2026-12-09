@@ -1,20 +1,20 @@
-import { BadgeIndianRupee, CheckCircle2, ClipboardCheck, FilePlus2, HardHat, Play, Wrench } from 'lucide-react'
+import { BadgePercent, CheckCircle2, ClipboardCheck, FilePlus2, HardHat, ListChecks, Play, Wrench } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
-import { CONSTRUCTION_STAGES, type ConstructionStageDef, stageChecklist } from '../../lib/checklists'
+import { CONSTRUCTION_STAGES, type ConstructionStageDef, HOLD_POINTS, stageChecklist, stageWorks } from '../../lib/checklists'
 import {
-  canManageProject, constructionStageState, currentConstructionStage, currentPhase, inspectionMissing, isCheckpointDone, isQuality, milestoneAmount, openNcr,
-  plannedVsActual, stageStartMissing,
+  canManageProject, constructionStageState, currentConstructionStage, currentPhase, inspectionMissing, isCheckpointDone, isConstructionStageDone, isQuality, openNcr,
+  plannedVsActual, stageStartMissing, worksLocked, worksMissing,
 } from '../../lib/rules'
-import { cn, formatDate, formatINR, today } from '../../lib/utils'
-import { projectService } from '../../services/projectService'
+import { cn, formatDate, today } from '../../lib/utils'
+import { DATA_MODE, projectService } from '../../services/projectService'
 import type { Answer, ConstructionStageId, Project, ReportType } from '../../types'
 import { AnswerChoice, Fact, FileInput, FileName, Missing, Section } from '../pm'
 import { Badge, Button, Field } from '../ui'
 
 const STATE_TONES: Record<string, string> = {
-  'Not started': 'slate', 'In progress': 'teal', 'Inspection pending': 'amber', 'Rectification pending': 'red', Cleared: 'green', 'Milestone recommended': 'violet', Paid: 'green',
+  'Not started': 'slate', 'In progress': 'teal', 'Inspection pending': 'amber', 'Rectification pending': 'red', 'Payment with Finance': 'violet', Paid: 'green',
 }
 
 /** The stage-wise quality approval process from the document, with where this stage is in it. */
@@ -64,8 +64,6 @@ function StageCycle({ project, stage, current, readOnly }: { project: Project; s
   const [answers, setAnswers] = useState<Record<string, { answer?: Answer; comment?: string }>>({})
   const [result, setResult] = useState({ consultant: '', testReports: '', correctiveAction: '', dueOn: '' })
   const [rectification, setRectification] = useState({ notes: '', photos: '' })
-  const [recommendNote, setRecommendNote] = useState('')
-  const [payment, setPayment] = useState({ reference: '', paidAt: today() })
   const [expanded, setExpanded] = useState(current)
   // The stage the cycle moves on to opens by itself.
   useEffect(() => { if (current) setExpanded(true) }, [current])
@@ -78,15 +76,16 @@ function StageCycle({ project, stage, current, readOnly }: { project: Project; s
   const pending = record?.inspections.find(item => !item.result)
   const checklist = stageChecklist(stage.id)
   const startMissing = stageStartMissing(project, stage.id)
-  const amount = milestoneAmount(project, stage.id)
   const failed = checklist.some(item => answers[item.key]?.answer === 'No')
-  const done = state === 'Milestone recommended' || state === 'Paid'
+  const done = isConstructionStageDone(project, stage.id)
+  const holdPoints = HOLD_POINTS.filter(point => point.stage === stage.id)
+  const worksToDo = worksMissing(project, stage.id)
 
   return <section className={cn('cycle-card', current && 'current', done && 'done', state === 'Not started' && !current && 'locked')} aria-label={`Construction stage: ${stage.title}`}>
     <button type="button" className="phase-head" aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
       <span className="phase-num">{CONSTRUCTION_STAGES.indexOf(stage) + 1}</span>
       <span className="min-w-0 flex-1">
-        <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-400">Stages 5–8 · {stage.percent}% milestone · {formatINR(amount)}</span>
+        <span className="block text-[10px] font-bold uppercase tracking-wide text-slate-400">Stages 5–8 · {stage.percent}% payment after this stage</span>
         <strong className="mt-0.5 block text-sm text-slate-900">{stage.title}</strong>
       </span>
       <Badge tone={STATE_TONES[state]} className="shrink-0">{state}</Badge>
@@ -95,10 +94,12 @@ function StageCycle({ project, stage, current, readOnly }: { project: Project; s
       <dl className="grid gap-3 sm:grid-cols-4">
         <Fact label="Started" value={record?.startedAt ? `${formatDate(record.startedAt, false)} · ${record.startedBy}` : '—'}/>
         <Fact label="Quality clearance (CP2)" value={record?.cleared ? `${formatDate(record.cleared.at, false)} · ${record.cleared.by}` : '—'}/>
-        <Fact label="Milestone recommended" value={record?.milestone.recommended ? `${record.milestone.recommended.reference} · ${formatDate(record.milestone.recommended.at, false)}` : '—'}/>
-        <Fact label="Payment received" value={record?.milestone.received ? `${record.milestone.received.reference} · ${formatDate(record.milestone.received.at, false)}` : '—'}/>
+        <Fact label="Payment requested" value={record?.milestone.recommended ? `${stage.percent}% · ${formatDate(record.milestone.recommended.at, false)}` : '—'}/>
+        <Fact label="Confirmed by Finance" value={record?.milestone.received ? formatDate(record.milestone.received.at, false) : '—'}/>
       </dl>
-      <p className="text-[11px] text-slate-500">Checklist: {checklist.map(item => item.label.replace(/^Hold point (\d+): /, 'HP$1 ')).join(' · ')}</p>
+      <p className="text-[11px] text-slate-500">The Quality Engineer’s checklist: the {stageWorks(stage.id).length} works below{holdPoints.length ? `, ${holdPoints.map(point => `HP${point.number} ${point.label}`).join(', ')}` : ''} and the 5 common checks.</p>
+
+      {record?.startedAt && <WorksPanel key={`${stage.id}-${Object.keys(record.works ?? {}).length}`} project={project} stage={stage} editable={pm && !worksLocked(project, stage.id)}/>}
 
       {state === 'Not started' && (pm && current ? <div className="space-y-2">
         <Missing items={startMissing} title="Before this stage starts"/>
@@ -116,7 +117,8 @@ function StageCycle({ project, stage, current, readOnly }: { project: Project; s
           <div className="sm:col-span-2"><Field label="What the contractor checked" required><textarea value={request.internalQcNotes} onChange={event => setRequest(current => ({ ...current, internalQcNotes: event.target.value }))}/></Field></div>
           <Field label="Photos of the completed work" required><FileInput label="Photos of the completed work" value={request.photos} onChange={names => setRequest(current => ({ ...current, photos: names }))}/></Field>
         </div>
-        <Button onClick={() => run(() => projectService.raiseInspection(project.journeyId, stage.id, request, user), 'Inspection requested')}><ClipboardCheck size={15}/> Raise inspection request</Button>
+        {worksToDo.length > 0 && <p className="text-[11px] text-amber-800">Record every work above as done first ({stageWorks(stage.id).length - worksToDo.length} of {stageWorks(stage.id).length} done).</p>}
+        <Button disabled={worksToDo.length > 0} onClick={() => run(() => projectService.raiseInspection(project.journeyId, stage.id, request, user), 'Inspection requested')}><ClipboardCheck size={15}/> Raise inspection request</Button>
       </div> : <p className="text-xs text-slate-500">{stage.status}: the project manager raises the inspection request once the contractor finishes and checks the work.</p>)}
 
       {pending && <div className="space-y-3 rounded-lg border border-amber-200 bg-amber-50/50 p-3">
@@ -153,20 +155,7 @@ function StageCycle({ project, stage, current, readOnly }: { project: Project; s
           </div> : <p className="text-[11px] text-red-800">Waiting for the contractor’s rectification.</p>}
       </div>}
 
-      {state === 'Cleared' && (pm ? <div className="space-y-3 rounded-lg border border-violet-200 bg-violet-50/50 p-3">
-        <span className="block text-xs font-semibold text-slate-700">Stage 7 · Milestone Payment Recommendation: {stage.percent}% of the contract value = {formatINR(amount)}, based on verified progress</span>
-        <Field label="Note for Finance"><input value={recommendNote} onChange={event => setRecommendNote(event.target.value)} placeholder="As per the tri-party agreement"/></Field>
-        <Button variant="secondary" onClick={() => run(() => projectService.recommendMilestone(project.journeyId, stage.id, recommendNote, user), 'Milestone payment recommended')}><BadgeIndianRupee size={15}/> Recommend milestone payment</Button>
-      </div> : <p className="text-xs text-slate-500">Cleared: the project manager recommends the milestone payment.</p>)}
-
-      {state === 'Milestone recommended' && (canManageProject(user, project) && !project.closed ? <div className="space-y-3 rounded-lg border border-slate-200 p-3">
-        <span className="block text-xs font-semibold text-slate-700">Payment received by Finance & Accounts ({record!.milestone.recommended!.reference}, {formatINR(record!.milestone.recommended!.amount)})</span>
-        <div className="grid gap-3 sm:grid-cols-[1fr_200px_auto] sm:items-end">
-          <Field label="Payment reference" required><input value={payment.reference} onChange={event => setPayment(current => ({ ...current, reference: event.target.value }))} placeholder="UTR or receipt number"/></Field>
-          <Field label="Received on" required><input type="date" value={payment.paidAt} onChange={event => setPayment(current => ({ ...current, paidAt: event.target.value }))}/></Field>
-          <Button variant="gold" onClick={() => run(() => projectService.recordMilestonePayment(project.journeyId, stage.id, payment, user), 'Milestone payment received')}><BadgeIndianRupee size={15}/> Record payment</Button>
-        </div>
-      </div> : <p className="text-xs text-slate-500">Milestone payment pending with Finance.</p>)}
+      {state === 'Payment with Finance' && <FinancePanel project={project} stage={stage}/>}
 
       {record && record.inspections.some(item => item.result) && <div className="overflow-x-auto"><table className="mini-table min-w-[560px]">
         <thead><tr><th>Request</th><th>Inspected</th><th>Result</th><th>Remarks</th></tr></thead>
@@ -179,6 +168,50 @@ function StageCycle({ project, stage, current, readOnly }: { project: Project; s
       </table></div>}
     </div>}
   </section>
+}
+
+/**
+ * The contractor's works for the stage (item 17): the project manager ticks each one with the date it was
+ * done; the inspection request waits for all of them, and the Quality Engineer verifies them.
+ */
+function WorksPanel({ project, stage, editable }: { project: Project; stage: ConstructionStageDef; editable: boolean }) {
+  const { user } = useAuth()
+  const { run } = useData()
+  const [draft, setDraft] = useState<Record<string, string>>({})
+  if (!user) return null
+  const items = stageWorks(stage.id)
+  const saved = project.construction.stages[stage.id]?.works ?? {}
+  const valueOf = (key: string) => (key in draft ? draft[key] : saved[key]?.doneOn ?? '')
+  const changed = Object.keys(draft).filter(key => draft[key] !== (saved[key]?.doneOn ?? ''))
+  const doneCount = items.filter(item => valueOf(item.key)).length
+  const record = project.construction.stages[stage.id]
+  // Stages inspected before the works were recorded (CRM corrections, December 2026) have none.
+  if (!Object.keys(saved).length && record?.inspections.length) return <p className="rounded-lg border border-slate-200 bg-slate-50 p-3 text-[11px] text-slate-500">
+    <ListChecks size={13} className="mr-1 inline"/> The contractor’s works weren’t itemised for this stage: its inspection was requested before works were recorded.
+  </p>
+  return <div className="space-y-2 rounded-lg border border-slate-200 p-3">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-700"><ListChecks size={14}/> Works done by the contractor</span>
+      <Badge tone={doneCount === items.length ? 'green' : 'slate'}>{Object.keys(saved).length} of {items.length} done</Badge>
+    </div>
+    <ul className="space-y-1.5">{items.map(item => {
+      const value = valueOf(item.key)
+      const entry = saved[item.key]
+      return <li key={item.key} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-md bg-slate-50 px-2.5 py-1.5">
+        <label className="flex min-w-0 flex-1 items-start gap-2 text-xs text-slate-700">
+          <input type="checkbox" className="mt-0.5 h-4 w-4 shrink-0 accent-teal-600" checked={!!value} disabled={!editable} onChange={event => setDraft(current => ({ ...current, [item.key]: event.target.checked ? entry?.doneOn ?? today() : '' }))}/>
+          <span className="min-w-0">{item.label}</span>
+        </label>
+        {value && (editable
+          ? <input type="date" className="input w-auto! py-1! text-xs!" aria-label={`${item.label}: done on`} value={value} min={record?.startedAt?.slice(0, 10)} max={today()} onChange={event => setDraft(current => ({ ...current, [item.key]: event.target.value }))}/>
+          : entry && <span className="text-[10px] text-slate-500">{formatDate(entry.doneOn, false)} · {entry.by}</span>)}
+      </li>
+    })}</ul>
+    {editable && <div className="flex flex-wrap items-center gap-2">
+      <Button size="sm" variant="secondary" disabled={!changed.length} onClick={async () => { if (await run(() => projectService.recordWorks(project.journeyId, stage.id, Object.fromEntries(changed.map(key => [key, draft[key]])), user), 'Works saved')) setDraft({}) }}><ListChecks size={14}/> Save works done</Button>
+      {changed.length > 0 && <span className="text-[11px] text-slate-500">{changed.length} change{changed.length === 1 ? '' : 's'} not saved</span>}
+    </div>}
+  </div>
 }
 
 /** Planned vs Actual Progress Tracker (stage 6A). */
@@ -229,4 +262,28 @@ function ProgressReports({ project, readOnly }: { project: Project; readOnly: bo
       </div>}
     </div>
   </Section>
+}
+
+/**
+ * Stage 7 after the clearance (CRM corrections 2, item 18): the team sees what share of the contract the customer pays
+ * next and whether Finance has confirmed it, never an amount. The next stage starts once Finance confirms it.
+ */
+function FinancePanel({ project, stage }: { project: Project; stage: ConstructionStageDef }) {
+  const { user } = useAuth()
+  const { run } = useData()
+  const requested = project.construction.stages[stage.id]?.milestone.recommended
+  const index = CONSTRUCTION_STAGES.indexOf(stage)
+  const next = CONSTRUCTION_STAGES[index + 1]
+  const moved = isConstructionStageDone(project, stage.id)
+  return <div className="space-y-2 rounded-lg border border-violet-200 bg-violet-50/50 p-3" role="status">
+    <span className="flex items-center gap-1.5 text-xs font-semibold text-violet-950"><BadgePercent size={14}/> Payment requested: the customer pays {stage.percent}% of the contract for {stage.title}</span>
+    <p className="text-xs text-violet-900">
+      {requested ? `Requested on ${formatDate(requested.at, false)} when the stage was cleared. ` : ''}Finance collects it and confirms it in the Finance portal;
+      {moved ? ` ${next?.title ?? 'the next stage'} had already started.` : next ? ` ${next.title} starts once Finance confirms it.` : ' construction completion (stage 9) follows once Finance confirms it.'}
+    </p>
+    {DATA_MODE === 'local' && user && !project.closed && <div className="flex flex-wrap items-center gap-2 border-t border-violet-200 pt-2">
+      <span className="text-[11px] text-violet-800">Browser preview: there is no Finance team here.</span>
+      <Button variant="secondary" onClick={() => run(() => projectService.previewFinance(project.journeyId, { kind: 'milestone', stage: stage.id }, user), 'Finance confirmed the payment (preview)')}>Confirm as Finance (preview)</Button>
+    </div>}
+  </div>
 }

@@ -3,7 +3,7 @@ import { Avatar, Badge, Card, PageHeader } from '../components/ui'
 import { useAuth } from '../contexts/AuthContext'
 import { useData } from '../contexts/DataContext'
 import { qualityQueue } from '../lib/queues'
-import { awaitingSignOff, currentPhase, moneySummary } from '../lib/rules'
+import { awaitingSignOff, currentPhase, waitingForFinance } from '../lib/rules'
 import { roleLabel } from '../lib/utils'
 
 /** The Head of Project Management's view of the team's workload. */
@@ -13,7 +13,7 @@ export function TeamPage() {
   return <>
     <PageHeader eyebrow="Management" title="Team" description="Projects per project manager, and the Quality Engineer's queue."/>
     <Card><div className="table-wrap"><table className="data-table">
-      <thead><tr><th>Person</th><th>Active projects</th><th>Under construction</th><th>Open NCRs</th><th>Payments pending</th><th>Awaiting sign-off</th><th>Closed</th></tr></thead>
+      <thead><tr><th>Person</th><th>Active projects</th><th>Under construction</th><th>Open NCRs</th><th>Waiting for Finance</th><th>Awaiting sign-off</th><th>Closed</th></tr></thead>
       <tbody>{users.map(member => {
         if (member.role === 'quality_engineer') return <tr key={member.id}>
           <td><div className="person"><Avatar name={member.name} size="sm"/><div><strong>{member.name}</strong><span>{roleLabel(member.role)}</span></div></div></td>
@@ -26,7 +26,7 @@ export function TeamPage() {
           <td>{member.role === 'head' ? '—' : <Link to={`/projects?pm=${member.id}`}>{active.length}</Link>}</td>
           <td>{active.filter(project => currentPhase(project)?.id === 'construction').length || '—'}</td>
           <td>{active.reduce((total, project) => total + project.ncrs.filter(ncr => !ncr.closed).length, 0) || '—'}</td>
-          <td>{active.filter(project => moneySummary(project).pendingAmount > 0).length || '—'}</td>
+          <td>{active.filter(waitingForFinance).length || '—'}</td>
           <td>{active.filter(project => awaitingSignOff(project)).length ? <Badge tone="amber">{active.filter(project => awaitingSignOff(project)).length}</Badge> : '—'}</td>
           <td>{projects.length - active.length || '—'}</td>
         </tr>

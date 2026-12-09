@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
 import { CONSTRUCTION_STAGES, HANDOVER_KIT, QUALITY_LEVELS } from '../../lib/checklists'
-import { canManageProject, changesOpen, documentRegister, isQuality, isStepDone, moneySummary, registersOpen } from '../../lib/rules'
+import { canManageProject, changesOpen, documentRegister, initialPaid, isQuality, isStepDone, nextPayment, paidPercent, registersOpen } from '../../lib/rules'
 import { cn, formatDate, formatINR, parseAmount, today } from '../../lib/utils'
 import { projectService } from '../../services/projectService'
 import type { ChangeRequest, CommunicationMode, ConstructionStageId, Priority, Project } from '../../types'
@@ -132,30 +132,37 @@ function Safety({ project, readOnly }: { project: Project; readOnly: boolean }) 
   </Section>
 }
 
-// --- Budget & payments (6C) -------------------------------------------------------------------
+// --- Payments (6C): percentages and Finance's confirmation, no amounts --------------------------
 
+/**
+ * Stage 6C as the team sees it (CRM corrections 2, item 18): the payment schedule in percentages and whether
+ * Finance has confirmed each payment. Amounts are only for Finance, the customer and the super admin.
+ */
 export function MoneyTab({ project }: { project: Project }) {
-  const money = moneySummary(project)
+  const upcoming = nextPayment(project)
+  const accepted = isStepDone(project, 's11')
   return <div className="space-y-5">
-    <Section title="Budget & payment monitoring" description="Stage 6C: contract value, variations and payments">
-      <dl className="grid gap-4 p-4 sm:grid-cols-2 lg:grid-cols-4">
-        <Fact label="Final quotation (contract)" value={`${formatINR(money.base)} · ${project.handover.finalQuotation.number}`}/>
-        <Fact label="Approved variations" value={formatINR(money.variations)}/>
-        <Fact label="Contract value" value={formatINR(money.contractValue)}/>
-        <Fact label="Received · balance" value={`${formatINR(money.received)} · ${formatINR(money.balance)}`}/>
+    <Section title="Payments" description="Stage 6C: the customer’s payment schedule. Finance collects and confirms every payment; amounts are with Finance.">
+      <dl className="grid gap-4 p-4 sm:grid-cols-3">
+        <Fact label="Confirmed by Finance" value={`${paidPercent(project)}% of the contract`}/>
+        <Fact label="Next payment" value={upcoming ? `${upcoming.title} · ${upcoming.percent}%` : 'None: fully paid'}/>
+        <Fact label="Status" value={upcoming ? upcoming.status : project.noc ? `No dues · NOC ${project.noc.number}` : 'Fully settled'}/>
       </dl>
     </Section>
-    <Section title="Payment schedule" description="20% before the handover, 75% in construction milestones (stage 7), 5% and the variations at the final settlement (stage 12A)">
-      <div className="overflow-x-auto p-4"><table className="mini-table min-w-[720px]">
-        <thead><tr><th>Milestone</th><th>%</th><th>Amount</th><th>Recommended (stage 7)</th><th>Received (Finance)</th></tr></thead>
+    <Section title="Payment schedule" description="20% before the handover, 75% in construction milestones (requested when each stage is cleared), 5% and the approved variations at the final settlement">
+      <div className="overflow-x-auto p-4"><table className="mini-table min-w-[560px]">
+        <thead><tr><th>Payment</th><th>Share</th><th>Requested</th><th>Finance</th></tr></thead>
         <tbody>
-          <tr><td className="font-semibold">Initial payment (Architecture stage 12, token included)</td><td>20%</td><td>{formatINR(project.handover.initialPayment.due)}</td><td>—</td><td><Badge tone="green">{formatINR(project.handover.initialPayment.received)}</Badge></td></tr>
-          {money.milestones.map(item => <tr key={item.stage.id}>
-            <td className="font-semibold">{item.stage.title}</td><td>{item.stage.percent}%</td><td>{formatINR(item.amount)}</td>
-            <td>{item.recommended ? `${item.recommended.reference} · ${formatDate(item.recommended.at, false)}` : '—'}</td>
-            <td>{item.received ? <Badge tone="green">{item.received.reference} · {formatDate(item.received.at, false)}</Badge> : item.recommended ? <Badge tone="amber">Pending with Finance</Badge> : '—'}</td>
-          </tr>)}
-          <tr><td className="font-semibold">Final settlement (5% + variations)</td><td>5%</td><td>{formatINR(money.finalSettlementDue)}</td><td>—</td><td>{money.settlement ? <Badge tone="green">{formatINR(money.settlement)}</Badge> : '—'}</td></tr>
+          <tr><td className="font-semibold">Initial payment (Architecture stage 12, token included)</td><td>20%</td><td>Before the handover</td><td>{initialPaid(project) ? <Badge tone="green">Confirmed</Badge> : <Badge tone="amber">With Finance</Badge>}</td></tr>
+          {CONSTRUCTION_STAGES.map(stage => {
+            const milestone = project.construction.stages[stage.id]?.milestone
+            return <tr key={stage.id}>
+              <td className="font-semibold">{stage.title}</td><td>{stage.percent}%</td>
+              <td>{milestone?.recommended ? formatDate(milestone.recommended.at, false) : '—'}</td>
+              <td>{milestone?.received ? <Badge tone="green">Confirmed · {formatDate(milestone.received.at, false)}</Badge> : milestone?.recommended ? <Badge tone="amber">With Finance</Badge> : <span className="text-slate-400">When cleared</span>}</td>
+            </tr>
+          })}
+          <tr><td className="font-semibold">Final settlement (plus approved variations)</td><td>5%</td><td>{accepted ? formatDate(project.steps.s11!.completedAt!, false) : '—'}</td><td>{isStepDone(project, 's12a') ? <Badge tone="green">Confirmed</Badge> : accepted ? <Badge tone="amber">With Finance</Badge> : <span className="text-slate-400">After acceptance</span>}</td></tr>
         </tbody>
       </table></div>
     </Section>

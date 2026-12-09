@@ -30,7 +30,6 @@ export interface MaterialInput { material: string; specification: string; quanti
 export interface TestInput { test: string; stage: ConstructionStageId | ''; sampledOn: string; lab: string; result: 'Pass' | 'Fail'; report: string; notes: string }
 export interface RiskInput { risk: string; impact: Priority; likelihood: Priority; mitigation: string; owner: string }
 export interface ServiceRequestInput { reportedOn: string; issue: string; location: string; category: ServiceCategory; priority: Priority }
-export interface PaymentInput { amount: number; reference: string; paidAt: string }
 
 interface Tokens { access: string; refresh: string }
 interface ApiMembership { department: { code: string }; role: { code: string }; title: string; manager: { userId: string } | null }
@@ -156,11 +155,10 @@ export class ApiProjectManagementService {
 
   async startConstruction(journeyId: string, startedOn: string, actor: User) { void actor; await post(journeyId, 'construction/start/', { startedOn }) }
   async startStage(journeyId: string, stage: ConstructionStageId, startedOn: string, actor: User) { void actor; await post(journeyId, `construction/${stage}/start/`, { startedOn }) }
+  async recordWorks(journeyId: string, stage: ConstructionStageId, works: Record<string, string>, actor: User) { void actor; await post(journeyId, `construction/${stage}/works/`, { works }) }
   async raiseInspection(journeyId: string, stage: ConstructionStageId, input: InspectionRequestInput, actor: User) { void actor; await post(journeyId, `construction/${stage}/inspections/`, input) }
   async recordInspection(journeyId: string, stage: ConstructionStageId, input: InspectionResultInput, actor: User) { void actor; await post(journeyId, `construction/${stage}/inspections/result/`, input) }
   async rectifyNcr(journeyId: string, ncrId: string, input: { notes: string; photos: string }, actor: User) { void actor; await post(journeyId, `ncrs/${ncrId}/rectify/`, input) }
-  async recommendMilestone(journeyId: string, stage: ConstructionStageId, note: string, actor: User) { void actor; await post(journeyId, `construction/${stage}/milestone/recommend/`, { note }) }
-  async recordMilestonePayment(journeyId: string, stage: ConstructionStageId, input: { reference: string; paidAt: string }, actor: User) { void actor; await post(journeyId, `construction/${stage}/milestone/payment/`, input) }
 
   async addReport(journeyId: string, input: ReportInput, actor: User) { void actor; await post(journeyId, 'reports/', input) }
   async raiseMaterial(journeyId: string, input: MaterialInput, actor: User) { void actor; await post(journeyId, 'materials/', input) }
@@ -182,7 +180,8 @@ export class ApiProjectManagementService {
   async rectifySnag(journeyId: string, id: string, input: { afterPhoto: string; notes: string }, actor: User) { void actor; await post(journeyId, `snags/${id}/rectify/`, input) }
   async reinspectSnag(journeyId: string, id: string, input: { passed: boolean; evidence: string; note: string }, actor: User) { void actor; await post(journeyId, `snags/${id}/reinspect/`, input) }
 
-  async recordSettlement(journeyId: string, input: PaymentInput, actor: User) { void actor; await post(journeyId, 'settlements/', input) }
+  /** Finance confirms payments, completes stage 12A and signs the NOC in the Finance portal (CRM corrections 2). */
+  async previewFinance(journeyId: string, action: { kind: 'milestone'; stage: ConstructionStageId } | { kind: 'settlement' } | { kind: 'noc' }, actor: User) { void journeyId; void action; void actor; throw new ProjectError('Finance does this in the Finance portal') }
   async startWarranty(journeyId: string, input: { contact: string; register: string }, actor: User) { void actor; await post(journeyId, 'warranty/', input) }
   async addServiceRequest(journeyId: string, input: ServiceRequestInput, actor: User) { void actor; await post(journeyId, 'service-requests/', input) }
   async updateServiceRequest(journeyId: string, id: string, input: { status: 'In progress' | 'Closed'; notes: string }, actor: User) { void actor; await post(journeyId, `service-requests/${id}/`, input) }

@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { useAuth } from '../../contexts/AuthContext'
 import { useData } from '../../contexts/DataContext'
 import { CONSTRUCTION_STAGES, type CheckItem } from '../../lib/checklists'
-import { canDoStep, milestoneAmount, stepBlocker, stepById, stepMissing, type StepField } from '../../lib/rules'
+import { canDoStep, stepBlocker, stepById, stepMissing, type StepField } from '../../lib/rules'
 import { cn, formatDate, formatINR, fromLocalInput, parseAmount, toLocalInput } from '../../lib/utils'
 import { projectService } from '../../services/projectService'
 import type { Project, StepId } from '../../types'
@@ -43,7 +43,7 @@ export function StepSummary({ project, step }: { project: Project; step: StepId 
     <dl className="grid gap-4 sm:grid-cols-2">
       {def.fields.filter(field => record.data[field.key]).map(field => <div key={field.key} className={field.kind === 'textarea' ? 'sm:col-span-2' : ''}><Fact label={field.label} value={formatValue(field, record.data[field.key])}/></div>)}
     </dl>
-    {step === 's3a' && <ScheduleTable data={record.data} project={project} readOnly/>}
+    {step === 's3a' && <ScheduleTable data={record.data} readOnly/>}
     {checklist.length > 0 && <div className="rounded-lg border border-slate-200 p-3 text-xs">
       <strong className="text-slate-800">{def.checklistTitle}: {checklist.length - no.length - na.length} of {checklist.length} Yes{na.length ? `, ${na.length} not applicable` : ''}{no.length ? `, ${no.length} No` : ''}</strong>
       {no.length > 0 && <ul className="mt-2 space-y-1">{no.map(item => <li key={item.key} className="text-red-700">✗ {item.label}{record.data[`${item.key}_note`] ? `: ${record.data[`${item.key}_note`]}` : ''}</li>)}</ul>}
@@ -54,16 +54,16 @@ export function StepSummary({ project, step }: { project: Project; step: StepId 
 }
 
 /** The Baseline Construction Schedule: planned start and finish for each construction stage, with its milestone. */
-function ScheduleTable({ project, data, readOnly, set }: { project: Project; data: Record<string, string>; readOnly?: boolean; set?: (key: string, value: string) => void }) {
+function ScheduleTable({ data, readOnly, set }: { data: Record<string, string>; readOnly?: boolean; set?: (key: string, value: string) => void }) {
   return <div className="overflow-x-auto rounded-lg border border-slate-200">
     <table className="mini-table min-w-[560px]">
-      <thead><tr><th>Construction stage</th><th>Planned start</th><th>Planned finish</th><th>Milestone payment</th></tr></thead>
+      <thead><tr><th>Construction stage</th><th>Planned start</th><th>Planned finish</th><th>Payment after it</th></tr></thead>
       <tbody>{CONSTRUCTION_STAGES.map(stage => <tr key={stage.id}>
         <td className="font-semibold text-slate-800">{stage.title}</td>
         {(['Start', 'Finish'] as const).map(part => <td key={part}>{readOnly
           ? formatDate(data[`${stage.id}${part}`], false)
           : <input className="input" type="date" aria-label={`${stage.title}: planned ${part.toLowerCase()}`} value={data[`${stage.id}${part}`] ?? ''} onChange={event => set!(`${stage.id}${part}`, event.target.value)}/>}</td>)}
-        <td>{stage.percent}% · {formatINR(milestoneAmount(project, stage.id))}</td>
+        <td>{stage.percent}% of the contract</td>
       </tr>)}</tbody>
     </table>
   </div>
@@ -115,7 +115,7 @@ export function StepForm({ project, step, readOnly }: { project: Project; step: 
         {field.kind === 'file' && field.hint && <p className="mt-1 text-[11px] text-slate-500">{field.hint}</p>}
       </div>)}
     </fieldset>
-    {step === 's3a' && <ScheduleTable project={project} data={values} set={set} readOnly={locked}/>}
+    {step === 's3a' && <ScheduleTable data={values} set={set} readOnly={locked}/>}
     {step === 's3a' && <Risks project={project} readOnly={readOnly} embedded/>}
     {def.checklist && <div>
       <p className="mb-2 text-xs font-bold text-slate-800">{def.checklistTitle}</p>
