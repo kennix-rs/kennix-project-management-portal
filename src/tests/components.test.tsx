@@ -28,10 +28,12 @@ function renderWithProject(path: string, userId: string, journeyId: string, chan
 beforeEach(() => localStorage.clear())
 
 describe('Project Management portal', () => {
-  it('shows the sign-in page with the preview accounts', () => {
+  it('shows an empty sign-in form with no preview accounts', () => {
     renderAt('/login')
     expect(screen.getByText('Sign in to your Kennix project management workspace.')).toBeInTheDocument()
-    for (const user of previewUsers) expect(screen.getByText(user.name)).toBeInTheDocument()
+    for (const user of previewUsers) expect(screen.queryByText(user.name)).not.toBeInTheDocument()
+    expect(screen.queryByText(/Preview accounts|Preview@123/)).not.toBeInTheDocument()
+    expect(screen.getByLabelText(/Work email/)).toHaveValue('')
   })
 
   it('shows a project manager’s tiles on the home page', async () => {
