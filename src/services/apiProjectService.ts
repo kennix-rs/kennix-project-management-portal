@@ -5,7 +5,6 @@
  * so the screens don't change. Architecture's stage 14 opens the project; projects still at that
  * stage come back as `incoming`.
  */
-import { previewUsers } from '../data/fixtures'
 import type {
   Answer, ChangeRequest, CommunicationMode, ConstructionStageId, Priority, ProjectManagementState, ReportType, ServiceCategory, SignedCheckpointId, StepId, User,
 } from '../types'
@@ -114,7 +113,7 @@ export class ApiProjectManagementService {
 
   async listUsers(): Promise<User[]> {
     // The sign-in page lists the demo accounts before anyone is signed in.
-    if (!readTokens()) return structuredClone(previewUsers)
+    if (!readTokens()) return []
     return request<User[]>('GET', '/project-management/members/')
   }
 
